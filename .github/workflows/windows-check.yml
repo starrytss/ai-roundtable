@@ -1,0 +1,42 @@
+name: windows-check
+on: push
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: { REL: 67732489f3ce739509b52c006a21abfa96541acb, SHA: 82d9c4c624bd760800b554d6c68b8b18cf0ff47dd6bdc93609d359aac4f424bc }
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: lts/* }
+      - name: Build the release commit and compare the checksum
+        shell: pwsh
+        run: |
+          git worktree add ../rel $env:REL; cd ../rel; npm run build
+          $h = (Get-FileHash dist/AI_Roundtable_Setup_v1.7.0.zip).Hash.ToLower(); "$h"; if ($h -ne $env:SHA) { "::warning::checksum differs from the Linux build" }
+          Expand-Archive dist/AI_Roundtable_Setup_v1.7.0.zip "$env:RUNNER_TEMP/new"
+      - name: Install v1.6.1 and leave a conversation
+        shell: powershell
+        run: |
+          Invoke-WebRequest -UseBasicParsing https://github.com/starrytss/ai-roundtable/releases/download/v1.6.1/AI_Roundtable_Setup_v1.6.1.zip -OutFile "$env:RUNNER_TEMP/old.zip"
+          Expand-Archive "$env:RUNNER_TEMP/old.zip" "$env:RUNNER_TEMP/old"
+          powershell -NoProfile -ExecutionPolicy Bypass -File wincheck/answers.ps1 -Script "$env:RUNNER_TEMP/old/setup.ps1"
+          node wincheck/app.mjs seed; exit $LASTEXITCODE
+      - name: Upgrade to v1.7.0 with Muse (official installer)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File wincheck/answers.ps1 -Script "$env:RUNNER_TEMP/new/setup.ps1" -Yes muse
+          Get-Content "$env:LOCALAPPDATA/Roundtable/first-run.json"; Get-ChildItem "$env:LOCALAPPDATA/Programs/muse" -Force -ErrorAction SilentlyContinue | Select-Object Name, Length
+          Get-ChildItem ([Environment]::GetFolderPath('Desktop')) -Filter *.lnk | Select-Object Name
+      - name: Run the installed app with the real Muse Code
+        shell: powershell
+        run: node wincheck/app.mjs new; exit $LASTEXITCODE
+      - name: Uninstall
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File wincheck/answers.ps1 -Script "$env:LOCALAPPDATA/Roundtable/uninstall.ps1" -Yes delete
+          if (Test-Path "$env:LOCALAPPDATA/Roundtable") { 'app folder still there'; exit 1 }; 'removed'
