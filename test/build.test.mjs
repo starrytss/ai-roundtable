@@ -26,6 +26,14 @@ test('two builds of the same tree are byte-identical and BUILD.json hashes match
 test('the zip opens with the Windows/PowerShell extractor and keeps exact script bytes', { skip: process.platform !== 'win32' }, () => {
   const a = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-b3-')); build(a);
   const zip = path.join(a, fs.readdirSync(a).find(n => n.endsWith('.zip'))), dest = path.join(a, 'x');
-  execFileSync('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}'`]);
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^psmodulepath$/i.test(k)));   // 從 PowerShell 7 執行測試時，別讓舊版 PowerShell 載入 7 的模組
+  execFileSync('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${dest}'`], { env });
   for (const f of ['launch.vbs', 'setup.ps1', 'app/server.js', 'app/ui/js/main.js']) assert.deepEqual(fs.readFileSync(path.join(dest, f)), fs.readFileSync(path.join(root, f)), f);
+});
+
+test('the installer and uninstaller really switch language: the flag is not shadowed by a parameter of T (PowerShell ignores case)', () => {
+  for (const f of ['setup.ps1', 'uninstall.ps1']) {
+    const m = fs.readFileSync(path.join(root, f), 'utf8').match(/function T\(\$(\w+), \$(\w+)\) \{ if \(\$(\w+)\)/);
+    assert.ok(m, f); assert.ok(![m[1], m[2]].map(x => x.toLowerCase()).includes(m[3].toLowerCase()), `${f}: $${m[3]}`);
+  }
 });

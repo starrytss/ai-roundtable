@@ -1,8 +1,8 @@
 {
   "name": "ai-roundtable",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "private": true,
-  "description": "AI Roundtable: a Windows desktop app where ChatGPT, Claude, Gemini and Grok discuss together through their official command-line tools",
+  "description": "AI Roundtable: a Windows desktop app where ChatGPT, Claude, Gemini, Grok and Muse discuss together through their official command-line tools",
   "license": "MIT",
   "repository": {
     "type": "git",

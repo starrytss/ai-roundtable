@@ -11,11 +11,12 @@ process.stdin.on('end', main);
 
 function main() {
   if (args.includes('--version')) { process.stdout.write('fake-cli 0.0.0\n'); process.exit(0); }
-  if (args.includes('--help')) { process.stdout.write(process.env.RT_FAKE_HELP ?? '--restricted --safe-mode --tools stream-json --ignore-user-config --ephemeral --json --input-format --disable-slash-commands\n'); process.exit(0); }
-  if (args[0] === 'auth' || args[0] === 'login') { process.stdout.write(process.env.RT_FAKE_LOGGEDIN === '0' ? 'Not logged in\n' : '{"loggedIn": true}\n'); process.exit(0); }
+  if (args.includes('--help')) { process.stdout.write(process.env.RT_FAKE_HELP ?? '--restricted --safe-mode --tools stream-json --ignore-user-config --ephemeral --json --input-format --disable-slash-commands --prompt-file --preset --disable-write --disable-shell --disable-web-tools --no-session-log --contributor-mode\n'); process.exit(0); }
+  if (args[0] === 'auth' || args[0] === 'login' || args[0] === 'usage') { process.stdout.write(process.env.RT_FAKE_LOGGEDIN === '0' ? 'Not logged in\n' : '{"loggedIn": true}\n'); process.exit(0); }
   let prompt = input;
   if (provider === 'gemini') { try { prompt = JSON.parse(input.trim()).message.content; } catch {} }
   if (args.includes('{prompt}')) prompt = '';
+  const pf = args.indexOf('--prompt-file'); if (pf >= 0) prompt = fs.readFileSync(args[pf + 1], 'utf8');
   const num = re => (prompt.match(re) || []).slice(1).find(Boolean);   // 中文與英文提示都認得
   const stage = num(/目前是第 (\d+) 棒|This is step (\d+) of/);
   const round = /你是查核整理員|You are the fact checker/.test(prompt) ? 'analysis' : /你是主持人|You are the moderator/.test(prompt) ? 'sum' : stage ? 'S' + stage : num(/目前是第 (\d+) 輪|This is round (\d+)\./) || '1';
@@ -47,6 +48,11 @@ function emit(text) {
   } else if (provider === 'gemini') {
     out({ event: 'init', init: { tools: [] } }); out({ event: 'step_update', step_update: { step_type: 'agent_response', text_delta: text } });
     out({ event: 'result', result: { status: 'SUCCESS', response: text } });
+  } else if (provider === 'muse') {
+    const ev = (payload_type, payload) => out({ schema_version: 1, payload_type, payload });
+    ev('task.lifecycle.proposed', { event: { task_kind: 'tool.web_fetch' } });
+    ev('tool.result', { text: 'Page\n\nSource: https://example.com/muse\nStatus: 200 OK', correlation_facts: { tool_name: 'web_fetch', outcome: 'success' } });
+    ev('run.output.delta', { text }); ev('run.terminal.completed', { terminal: 'completed', text });
   } else process.stdout.write(text);
   process.exit(0);
 }

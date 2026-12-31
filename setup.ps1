@@ -12,9 +12,10 @@ Write-Host ''
 Write-Host '  1  English'
 Write-Host '  2  中文'
 do { $pick = Read-Host '  Language / 語言 (1/2, Enter = English)' } until ($pick -match '^[12]?$')
-$EN = $pick -ne '2'
-$lang = if ($EN) { 'en' } else { 'zh-TW' }
-function T($en, $zh) { if ($EN) { $en } else { $zh } }
+# 語言旗標不能叫 $EN：PowerShell 變數不分大小寫，會被 T 的 $en 參數蓋掉，選中文也只顯示英文
+$english = $pick -ne '2'
+$lang = if ($english) { 'en' } else { 'zh-TW' }
+function T($en, $zh) { if ($english) { $en } else { $zh } }
 
 function Has($c) { [bool](Get-Command $c -ErrorAction SilentlyContinue) }
 function Ask($q) { do { $a = Read-Host "$q  (Y/N)" } until ($a -match '^[YyNn]'); return $a -match '^[Yy]' }
@@ -95,6 +96,11 @@ if (Ask (T 'Grok (Grok CLI has not been tested with this app yet)' 'Grok（Grok 
   Add-UserPath "$env:USERPROFILE\.grok\bin"
   $chosen += 'grok'; $logins += ,@('Grok', 'grok', (T 'follow the steps to sign in with your Grok / X account, then close that window' '依畫面用 Grok／X 帳號登入，成功後關掉那個視窗'))
 }
+if (Ask (T 'Muse (sign in to Muse Code with your Meta account; beta: not tested with a real account yet)' 'Muse（用 Meta 帳號登入 Muse Code；測試版：還沒有用真實帳號測試）')) {
+  if (-not (Has muse)) { Run-Installer 'Muse Code' 'https://dev.meta.ai/install.ps1' }
+  Add-UserPath "$env:LOCALAPPDATA\Programs\muse"
+  $chosen += 'muse'; $logins += ,@('Muse', 'muse login', (T 'approve the code in the browser with your Meta account, then close that window' '在瀏覽器用 Meta 帳號核准畫面上的代碼，成功後關掉那個視窗'))
+}
 # 只記錄你選了哪些 AI 與語言，第一次開啟時套用（不寫入任何對話內容；已經用過的程式保留原本的語言設定）
 [IO.File]::WriteAllText((Join-Path $app 'first-run.json'), (@{ auto = $chosen; lang = $lang } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
 
@@ -114,13 +120,15 @@ $name = T 'AI Roundtable' 'AI圓桌會議'
 $ws = New-Object -ComObject WScript.Shell
 foreach ($dir in [Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('Programs')) {
   foreach ($n in '圓桌.lnk', 'AI討論室.lnk', 'AI圓桌會議.lnk', 'AI Roundtable.lnk') { $old = Join-Path $dir $n; if (Test-Path $old) { Remove-Item $old -Force } }
-  $lnk = $ws.CreateShortcut((Join-Path $dir "$name.lnk"))
+  $tmpLnk = Join-Path $dir 'AI Roundtable setup.lnk'   # 先用英文檔名存再改名：非中文 Windows 無法直接存成中文檔名
+  $lnk = $ws.CreateShortcut($tmpLnk)
   $lnk.TargetPath = "$env:WINDIR\System32\wscript.exe"
   $lnk.Arguments = '"' + (Join-Path $app 'launch.vbs') + '"'
   $lnk.WorkingDirectory = $app
   $lnk.IconLocation = (Join-Path $app 'roundtable.ico') + ',0'
   $lnk.Description = T 'AI Roundtable · SamEgg Lab' 'AI圓桌會議 · 山姆蛋實驗室'
   $lnk.Save()
+  Move-Item -LiteralPath $tmpLnk -Destination (Join-Path $dir "$name.lnk") -Force
 }
 Write-Host (T "`"$name`" was added to the desktop and the Start menu." "桌面和開始功能表都已加入「$name」。") -ForegroundColor Green
 

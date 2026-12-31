@@ -1,10 +1,10 @@
-﻿AI Roundtable v1.6
+﻿AI Roundtable v1.7
 ==================
 by SamEgg Lab
 English guide and source code: https://github.com/starrytss/ai-roundtable
 （中文說明在下方）
 
-Seat the ChatGPT, Claude, Gemini and Grok subscriptions you already have around one table: each AI proposes, they challenge each other, and a moderator writes the conclusion.
+Seat the ChatGPT, Claude, Gemini, Grok and Muse subscriptions you already have around one table: each AI proposes, they challenge each other, and a moderator writes the conclusion.
 Every AI runs through the official command-line tool on your computer with your own account. No API keys needed.
 
 [Install]
@@ -23,15 +23,15 @@ Every AI runs through the official command-line tool on your computer with your 
 - Files created by AIs: %LOCALAPPDATA%\AI-Roundtable\workspaces
 - Uninstall: %LOCALAPPDATA%\Roundtable\uninstall.bat
 
-This tool is not an official product of OpenAI, Anthropic, Google or xAI.
+This tool is not an official product of OpenAI, Anthropic, Google, xAI or Meta.
 
 
-AI圓桌會議 v1.6
+AI圓桌會議 v1.7
 ================
 山姆蛋實驗室 SamEgg Lab 製作
 使用說明與常見問題：https://samtss.com/tools/ai-roundtable/
 
-讓你訂閱的 ChatGPT、Claude、Gemini、Grok 圍坐一桌開會：各自提案、互相挑戰，最後由主持人整理出結論。
+讓你訂閱的 ChatGPT、Claude、Gemini、Grok、Muse 圍坐一桌開會：各自提案、互相挑戰，最後由主持人整理出結論。
 每個 AI 都透過你電腦上的官方命令列工具、使用你自己的帳號。
 
 【安裝】
@@ -79,11 +79,18 @@ AI圓桌會議 v1.6
 - 送給 AI 的提示跟著介面語言，AI 會用你提問的語言回答
 - 升級前已經在用的程式維持中文
 
+【v1.7 新增】
+- Muse（測試版）：透過 Meta 官方的 Muse Code、用你自己的 Meta 帳號加入討論。已在 Windows 上用模擬服務測過，還沒有用真實帳號測試；沒有訂閱也能用手動貼上
+- 更新時在 Setup.bat 對 Muse 回答 Y，就會安裝、登入並自動使用；回答 N 會是手動貼上，之後可在「檢查連線」按「改成自動」
+- 修正長篇中文回答偶爾出現亂碼；安裝時選中文，畫面與捷徑名稱現在真的會是中文
+- 剛裝好的 AI 程式按「重新檢查」就找得到；可以一次測試全部 AI；新增席位改用表單
+
 【權限】
 - Claude：工具清單與檔案範圍由 Claude Code 強制
 - ChatGPT（Codex）：寫入由沙盒限制在工作資料夾；仍可讀取電腦上的檔案
 - Gemini（Antigravity）：本程式無法限制它的檔案與指令權限，需要你先確認
 - Grok：尚未實測
+- Muse（Muse Code，測試版）：「只用文字回答」完全沒有工具；其他等級的寫檔與指令由 Muse Code 限制，但它可以讀取電腦上其他位置的檔案
 
 【資料存在哪裡】
 - 對話與設定：%LOCALAPPDATA%\AI-Roundtable（用 Windows 帳戶加密）
@@ -96,7 +103,7 @@ AI圓桌會議 v1.6
 - 至少一個 AI 訂閱；沒有訂閱的 AI 也能用「手動貼上」模式加入討論
 
 【注意】
-- 本工具不是 OpenAI、Anthropic、Google、xAI 的官方產品
+- 本工具不是 OpenAI、Anthropic、Google、xAI、Meta 的官方產品
 - 各家的使用規範、方案與額度會變動，請以官方說明為準；請只供自己使用，不要共用帳號
 - 更新版本：用新版的檔案再執行一次 Setup.bat，原本的對話會保留
 

@@ -3,6 +3,8 @@
 const TOOL_LABEL = n => /search/i.test(n) ? 'search' : /fetch|url|browser|read_url/i.test(n) ? 'web' : /read|view|grep|glob|find|list_dir/i.test(n) ? 'read'
   : /write|edit|replace|sed|notebook/i.test(n) ? 'write' : /bash|powershell|command|exec/i.test(n) ? 'exec' : 'tool';
 
+const MUSE_LABEL = n => (n === 'search' ? 'read' : n === 'monitor' ? 'exec' : TOOL_LABEL(n));   // Muse 的 search 是找檔案內容，不是搜尋網路
+
 function pick(input = {}) {
   const o = {};
   for (const [k, v] of Object.entries(input)) {
@@ -60,6 +62,24 @@ function createParser(kind) {
         else error = String(r.error || r.status || 'Antigravity 執行失敗');
         usage = r.usage || usage;
       }
+    },
+    // Muse Code：事件沒有附上工具的參數；讀過的網址取自結果最後的「Source／Status」（網頁內容在前面，不可信，所以只認最後一組）
+    muse(j, out) {
+      const t = j.payload_type, p = j.payload || {};
+      if (t === 'task.lifecycle.proposed') {
+        const name = String(p.event?.task_kind || '');
+        if (name.startsWith('tool.')) out.push({ type: 'tool', phase: 'start', name: name.slice(5), kind: MUSE_LABEL(name.slice(5)) });
+        else if (name.startsWith('model.')) out.push({ type: 'thinking' });
+      } else if (t === 'tool.result') {
+        const name = String(p.correlation_facts?.tool_name || ''), ok = p.correlation_facts?.outcome === 'success', ev = { type: 'tool', phase: 'end', name, error: !ok };
+        if (name) ev.kind = MUSE_LABEL(name);
+        if (ok && name === 'web_fetch') { const m = [...String(p.text || '').matchAll(/(?:^|\n)Source: (https?:\/\/\S+)\r?\nStatus: (\d+)/g)].pop(); if (m && m[2][0] === '2') ev.url = m[1].slice(0, 500); }
+        if (ok && p.edit_facts?.path) ev.path = String(p.edit_facts.path).slice(0, 300);
+        out.push(ev);
+      } else if (t === 'run.output.delta') out.push({ type: 'text' });
+      else if (t === 'run.usage') { const m = (p.models || [])[0]; if (m) usage = { model: m.model, input_tokens: m.input_tokens, output_tokens: m.output_tokens }; }
+      else if (t === 'run.terminal.completed') final = String(p.text || '');
+      else if (/^run\.terminal\./.test(t || '')) error = String(p.reason || p.terminal || 'Muse 執行失敗');
     },
   };
   const h = handlers[kind];
