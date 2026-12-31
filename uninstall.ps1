@@ -50,11 +50,12 @@ if ((Test-Path $data) -and -not (Get-ChildItem $data -Force -ErrorAction Silentl
 
 # 4. 各家 CLI 與登入狀態：預設不動
 Write-Host ''
-Write-Host (T 'The AI command-line tools (codex, claude, agy, grok) and their sign-ins were not removed; you can still use them on their own.' '各家 AI 的命令列工具（codex、claude、agy、grok）與它們的登入狀態沒有被移除，你仍可單獨使用。')
-Write-Host (T 'Their own data: Claude Code in %USERPROFILE%\.claude, Codex in %USERPROFILE%\.codex, Antigravity in %USERPROFILE%\.gemini\antigravity-cli.' '它們自己保存的資料：Claude Code 在 %USERPROFILE%\.claude、Codex 在 %USERPROFILE%\.codex、Antigravity 在 %USERPROFILE%\.gemini\antigravity-cli。')
-if (Ask (T 'Sign out of Claude Code and Codex now?' '要現在登出 Claude Code 與 Codex 嗎？')) {
+Write-Host (T 'The AI command-line tools (codex, claude, agy, grok, muse) and their sign-ins were not removed; you can still use them on their own.' '各家 AI 的命令列工具（codex、claude、agy、grok、muse）與它們的登入狀態沒有被移除，你仍可單獨使用。')
+Write-Host (T 'Their own data: Claude Code in %USERPROFILE%\.claude, Codex in %USERPROFILE%\.codex, Antigravity in %USERPROFILE%\.gemini\antigravity-cli, Muse Code in %USERPROFILE%\.config\muse.' '它們自己保存的資料：Claude Code 在 %USERPROFILE%\.claude、Codex 在 %USERPROFILE%\.codex、Antigravity 在 %USERPROFILE%\.gemini\antigravity-cli、Muse Code 在 %USERPROFILE%\.config\muse。')
+if (Ask (T 'Sign out of Claude Code, Codex and Muse Code now?' '要現在登出 Claude Code、Codex 與 Muse Code 嗎？')) {
   if (Get-Command claude -ErrorAction SilentlyContinue) { claude auth logout }
   if (Get-Command codex -ErrorAction SilentlyContinue) { codex logout }
+  if (Get-Command muse -ErrorAction SilentlyContinue) { muse logout }
   Write-Host (T 'Sign out of Antigravity and Grok following their own instructions.' 'Antigravity 與 Grok 請依各自的說明登出。')
 }
 Write-Host ''

@@ -4,6 +4,31 @@ Every installer is attached to [GitHub Releases](https://github.com/starrytss/ai
 
 v1.0 to v1.4 were developed inside the samtss-lab repository. The full commit history moved here, but the commit IDs changed, so `BUILD.json` in those installers records the original samtss-lab commit. From v1.5.0 on, building the tagged commit with `npm run build` produces a byte-identical zip.
 
+## v1.7.0 (2026-12-31)
+
+Source: tag `v1.7.0`. The SHA-256 is in `SHA256SUMS.txt` on the release page.
+
+Muse joins the table (beta)
+- Muse runs through Meta's official Muse Code (`muse`) with your own Meta account, like the other AIs. Without a subscription it can join by manual paste
+- "Text only" gives Muse no tools at all. At the other levels Muse Code blocks writing files and running commands as set; it can still read files elsewhere on the computer, and the settings page says so. "Run commands" needs your confirmation first because its sandbox has not been verified
+- The prompt goes through a private temporary file that is deleted when the call ends, session logs are off, your Muse hooks and personal memory are not loaded, and Contributor mode (which lets Meta train on your content) is turned off for every call
+- Pages Muse really read appear as sources; its file search is not mistaken for a web search
+- When upgrading, answer Y to Muse in Setup.bat to install it, sign in and use it automatically. Otherwise it is there as manual paste, and "Make automatic" in the connection check switches it later
+- Checked with the real Muse Code 1.5.5 (Linux build) against a simulated service. Not tested with a real account or on Windows yet
+
+Fixes
+- Long Chinese answers could be garbled when the output of a CLI was cut in the middle of a character
+- An AI program installed while the app is open is now found with "Check again", and the sign-in window can start it, without restarting the app
+- The progress list no longer shows "Using a tool" when the AI is only thinking
+- An answer that fails because too much was sent is no longer reported as a usage limit
+- Building the same commit now gives the same zip in every time zone
+- Automatic tests no longer fail at random because Chinese log lines mixed with the test runner's output
+
+Improvements
+- "Test all" in the connection check tests every installed AI at the same time, and AIs set to manual paste can be made automatic there
+- Adding a seat uses a form (AI, name, model, role) instead of typing an ID, and extra seats use the colour of their AI
+- Only the discussion that changed is redrawn: text you selected in an earlier answer stays selected while the AIs are working, and long chats update with less work
+
 ## v1.6.1 (2026-10-25)
 
 Installer: [AI_Roundtable_Setup_v1.6.1.zip](https://github.com/starrytss/ai-roundtable/releases/download/v1.6.1/AI_Roundtable_Setup_v1.6.1.zip)

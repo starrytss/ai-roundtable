@@ -15,10 +15,11 @@ export const S = { D: { projects: [], settings: { ais: {} }, levels: [] }, pid: 
 try { S.pref = JSON.parse(localStorage.pref || '{}'); } catch {}
 export const savePref = () => { localStorage.pref = JSON.stringify(S.pref); };
 
-export const AVI = { chatgpt: 'G', claude: 'C', gemini: '✦', grok: 'X' };
+export const AVI = { chatgpt: 'G', claude: 'C', gemini: '✦', grok: 'X', muse: 'M' };
+const BRAND = { codex: 'chatgpt', claude: 'claude', gemini: 'gemini', grok: 'grok', muse: 'muse' };   // 多加的席位用同一家的顏色
 export const P = () => S.D.projects.find(p => p.id === S.pid);
 export const ai = id => S.D.settings.ais[id] || { name: id, mode: 'manual' };
-export const col = id => `var(--${id in AVI ? id : 'grok'})`;
+export const col = id => `var(--${id in AVI ? id : BRAND[ai(id).provider] || 'grok'})`;
 export const av = id => `<span class="av" style="--c:${col(id)}">${AVI[id] || esc((ai(id).name || '?')[0])}</span>`;
 export const secs = ms => (ms < 60000 ? Math.round(ms / 1000) + ' 秒' : Math.floor(ms / 60000) + ' 分 ' + Math.round((ms % 60000) / 1000) + ' 秒');
 export function when(ts) { const d = new Date(ts), n = new Date(); return d.toDateString() === n.toDateString() ? d.toTimeString().slice(0, 5) : `${d.getMonth() + 1}/${d.getDate()}`; }

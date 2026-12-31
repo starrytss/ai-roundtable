@@ -111,7 +111,19 @@
     <div class="small">AI圓桌會議會呼叫你電腦上安裝的 AI 程式。「已安裝」不代表能用：按「測試」會送一句很短的問題確認。</div>
     <div id="setupList"></div>
   </div>
-  <div class="df"><button class="btn" id="setupRe">重新檢查</button><span class="grow"></span><button class="btn gold" id="setupGo">開始使用</button></div>
+  <div class="df"><button class="btn" id="setupRe">重新檢查</button><button class="btn" id="setupAll" hidden>全部測試</button><span class="grow"></span><button class="btn gold" id="setupGo">開始使用</button></div>
+</dialog>
+
+<dialog id="dlgSeat">
+  <div class="dh"><span>新增 AI 席位</span><button class="icon" data-close>✕</button></div>
+  <div class="db">
+    <div class="small">同一家 AI 可以多坐一位，用不同的模型或角色參加討論；帳號與用量和原本那位共用。</div>
+    <label for="seatProv">哪一家 AI</label><select id="seatProv" class="field"></select>
+    <label for="seatName">席位名稱</label><input id="seatName" class="field" maxlength="30">
+    <label for="seatModel">模型　<span class="small">留空就用 CLI 的預設</span></label><input id="seatModel" class="field" list="seatModels" maxlength="80"><datalist id="seatModels"></datalist>
+    <label for="seatRole">角色　<span class="small">可以不填</span></label><input id="seatRole" class="field" maxlength="300" placeholder="角色，例如：專找漏洞的審查者">
+  </div>
+  <div class="df"><span class="grow"></span><button class="btn" data-close>取消</button><button class="btn gold" id="seatAdd">新增席位</button></div>
 </dialog>
 
 <dialog id="dlgPreview">

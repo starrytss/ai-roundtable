@@ -95,6 +95,11 @@ if (Ask (T 'Grok (Grok CLI has not been tested with this app yet)' 'Grok（Grok 
   Add-UserPath "$env:USERPROFILE\.grok\bin"
   $chosen += 'grok'; $logins += ,@('Grok', 'grok', (T 'follow the steps to sign in with your Grok / X account, then close that window' '依畫面用 Grok／X 帳號登入，成功後關掉那個視窗'))
 }
+if (Ask (T 'Muse (sign in to Muse Code with your Meta account; beta: not tested with a real account on Windows yet)' 'Muse（用 Meta 帳號登入 Muse Code；測試版：還沒有在 Windows 用真實帳號測試）')) {
+  if (-not (Has muse)) { Run-Installer 'Muse Code' 'https://dev.meta.ai/install.ps1' }
+  Add-UserPath "$env:LOCALAPPDATA\Programs\muse"
+  $chosen += 'muse'; $logins += ,@('Muse', 'muse login', (T 'approve the code in the browser with your Meta account, then close that window' '在瀏覽器用 Meta 帳號核准畫面上的代碼，成功後關掉那個視窗'))
+}
 # 只記錄你選了哪些 AI 與語言，第一次開啟時套用（不寫入任何對話內容；已經用過的程式保留原本的語言設定）
 [IO.File]::WriteAllText((Join-Path $app 'first-run.json'), (@{ auto = $chosen; lang = $lang } | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
 

@@ -1,6 +1,6 @@
 // 對話內容：每一步一張卡片、真實狀態與原因、單獨重試與續跑、只顯示 CLI 真的回報的進度
 import { $, S, esc, ai, av, col, secs, when, badge, STATUS, reasonText, evText } from './core.js';
-import { md } from './md.js';
+import { md as markdown } from './md.js';
 import { tr } from './i18n.js';
 
 export const MODES = {
@@ -13,12 +13,27 @@ export const MODES = {
 export const texts = {};
 const expanded = new Set(), opened = new Set(), closed = new Set();
 const live = t => t.steps.filter(s => !s.superseded);
+// 同一段回答只轉換一次；討論進行中每次更新都會重畫，長對話不必一直重算
+const mdCache = new Map();
+function md(s) {
+  let h = mdCache.get(s); if (h === undefined) { if (mdCache.size > 400) mdCache.clear(); mdCache.set(s, h = markdown(s)); }
+  return h;
+}
+// 只更新內容有變的那一題：已完成的討論保留你選取的文字與捲動位置，也不會重播進場動畫
+function patch(box, items) {
+  items.forEach(({ key, cls, html }, i) => {
+    let el = box.children[i];
+    if (!el || el.dataset.key !== key) { const n = document.createElement('div'); n.dataset.key = key; if (cls) n.className = cls; box.insertBefore(n, el || null); el = n; }
+    if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  });
+  while (box.children.length > items.length) box.lastElementChild.remove();
+}
 
 function sources(s) {
   const ev = (s.events || []).filter(e => e.phase === 'end' || e.url || e.query);
   const urls = [...new Set(ev.map(e => e.url).filter(Boolean))].slice(0, 8), qs = [...new Set(ev.map(e => e.query).filter(Boolean))].slice(0, 5);
   if (!urls.length && !qs.length) return '';
-  return `<div class="src">${qs.length ? '搜尋：' + qs.map(esc).join('、') : ''}${urls.length ? `<br>讀取：${urls.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`).join('、')}` : ''}<span class="mtag">（由 CLI 事件記錄，不代表內容已查證）</span></div>`;
+  return `<div class="src">${qs.length ? '搜尋：' + qs.map(esc).join('、') : ''}${urls.length ? `${qs.length ? '<br>' : ''}讀取：${urls.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`).join('、')}` : ''}<span class="mtag">（由 CLI 事件記錄，不代表內容已查證）</span></div>`;
 }
 function meta(s) {
   const m = [];
@@ -136,12 +151,12 @@ export function renderChat() {
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
   const run = S.run && S.run.pid === S.pid && S.run.cid === S.cid ? S.run : null;
   const branchNote = chat.branchOf ? `<div class="branchnote">↳ 分支自「<span class="lnk" data-gochat="${chat.branchOf.cid}">${esc(chat.branchOf.title)}</span>」第 ${chat.branchOf.round} ${chat.branchOf.unit || '輪'}之後；之後的討論只在這個分支，不會影響原本的對話。</div>` : '';
-  box.innerHTML = branchNote + chat.turns.map((t, ti) => {
-    if (!t.steps) return '';
+  patch(box, [...(branchNote ? [{ key: 'branch-' + chat.id, html: branchNote }] : []), ...chat.turns.map((t, ti) => {
+    if (!t.steps) return null;
     const last = ti === chat.turns.length - 1, running = run && run.turnId === t.id, M = MODES[t.mode] || MODES.discuss, solo = t.ids.length === 1;
     const busy = running ? run.busy : [], L = live(t), busyIds = new Set(busy.map(b => b.stepId));
     const who = t.ids.map(i => esc(ai(i).name)).join('、') + (solo || t.mode === 'relay' ? '' : `　主持：${esc(ai(t.mod).name)}${t.modOutside ? '（未參與但收到內容）' : ''}`);
-    let h = `<div class="turn"><div class="ask"><div class="bubble">${richQ(t.q)}</div><div class="meta">
+    let h = `<div class="ask"><div class="bubble">${richQ(t.q)}</div><div class="meta">
       ${t.mode === 'relay' ? `<span class="chip">分工接力</span><span class="chip">${(t.stages || []).length} 棒</span>` : solo ? '' : `<span class="chip">${M.name}</span><span class="chip">${t.rounds} 輪</span>`}${t.branchBase ? `<span class="chip">分支起點：第 ${t.branchBase.round} ${t.mode === 'relay' ? '棒' : '輪'}</span>` : ''}${t.redact ? '<span class="chip">已開啟遮蔽</span>' : ''}<span>傳給：${who}</span> · ${when(t.at)}</div>
       ${t.quote ? `<blockquote class="small" style="margin:4px 0 0;max-width:min(720px,88%)">引用 ${esc(ai(t.quote.ai).name)}${t.quote.round ? ` 第 ${t.quote.round} 輪` : ''}：${esc(t.quote.text.slice(0, 160))}${t.quote.text.length > 160 ? '…' : ''}${t.quote.stepId ? ` <span class="lnk" data-goto="${esc(t.quote.stepId)}">跳到原文</span>` : ''}</blockquote>` : ''}
       ${t.brief ? `<div class="small">📋 ${esc(t.brief.template || '任務簡報')}：${Object.entries(t.brief.fields).filter(([, v]) => v).map(([k, v]) => `${esc((S.D.briefFields.find(f => f[0] === k) || [k, k])[1])} ${esc(v.slice(0, 40))}`).join('　')}</div>` : ''}
@@ -177,8 +192,8 @@ export function renderChat() {
     const ab = busy.find(b => b.kind === 'analysis');
     if (ab) h += `<div class="small" style="margin-top:10px">${esc(ai(ab.ai).name)} 正在整理共識與證據… <span data-since="${ab.since}"></span></div>`;
     h += analysisBlock(t) + statusBlock(t, last, running);
-    return h + '</div>';
-  }).join('');
+    return { key: t.id, cls: 'turn', html: h };
+  }).filter(Boolean)]);
   if (atBottom) log.scrollTop = log.scrollHeight;
 }
 

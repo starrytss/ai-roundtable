@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fake = path.join(here, '..', 'test', 'fake-cli.mjs');
 const [port = '3499', dataDir = path.join(os.tmpdir(), 'rt-dev-data'), rules = path.join(os.tmpdir(), 'rt-rules.json')] = process.argv.slice(2);
-process.env.RT_FAKE_CLI = JSON.stringify({ claude: [process.execPath, fake, 'claude'], codex: [process.execPath, fake, 'codex'], agy: [process.execPath, fake, 'gemini'] });
+process.env.RT_FAKE_CLI = JSON.stringify({ claude: [process.execPath, fake, 'claude'], codex: [process.execPath, fake, 'codex'], agy: [process.execPath, fake, 'gemini'], muse: [process.execPath, fake, 'muse'] });
 process.env.RT_FAKE_RULES_FILE = rules;
 const xor = b => Buffer.from(b.map(x => x ^ 0x5a));   // 開發資料用假的金鑰保護，不碰 DPAPI
 require('../app/server.js').main({ port: +port, dataDir, protector: { protect: xor, unprotect: xor } });

@@ -7,6 +7,22 @@ const LEVEL_LABEL = { text: '只用文字回答', web: '可搜尋與讀網頁', 
 const atLeast = (level, min) => LEVELS.indexOf(level) >= LEVELS.indexOf(min);
 
 // ---------- 找到實際的執行檔（不經過 cmd.exe）----------
+// 有些官方安裝程式放的是 .cmd 啟動器：npm 的指向 .js，Muse Code 的旁邊有版本檔與 muse-bin-<版本>.exe。都換成直接執行真正的程式
+function shimTarget(shim) {
+  let text = ''; try { text = fs.readFileSync(shim, 'utf8'); } catch { return null; }
+  const js = (text.match(/"%dp0%\\([^"]+\.js)"/) || [])[1];
+  if (js) return { exe: process.execPath, pre: [path.join(path.dirname(shim), js)], path: shim };
+  const name = path.basename(shim).replace(/\.cmd$/i, '');
+  let ver = ''; try { ver = fs.readFileSync(path.join(path.dirname(shim), `.${name}-version`), 'utf8').trim(); } catch {}
+  if (!/^\d+\.\d+\.\d+-R\d+(\.\d+)?$/.test(ver)) return null;
+  const exe = path.join(path.dirname(shim), `${name}-bin-${ver}.exe`);
+  return fs.existsSync(exe) ? { exe, pre: [], path: shim } : null;
+}
+// 剛裝好的程式還不在這個視窗的 PATH 裡：再找一次各家官方安裝程式的預設位置，不必重開 AI圓桌會議
+function defaultPlaces(name, env = process.env) {
+  const dirs = { claude: [env.USERPROFILE, '.local', 'bin'], codex: [env.APPDATA, 'npm'], agy: [env.LOCALAPPDATA, 'agy', 'bin'], grok: [env.USERPROFILE, '.grok', 'bin'], muse: [env.MUSE_INSTALL_DIR || (env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'Programs', 'muse'))] }[name];
+  return dirs && dirs[0] ? ['.exe', '.cmd'].map(x => path.join(...dirs, name + x)).filter(p => fs.existsSync(p)) : [];
+}
 const exeCache = new Map();
 function resolveExe(name) {
   const fake = process.env.RT_FAKE_CLI && JSON.parse(process.env.RT_FAKE_CLI)[name];   // 測試用：指向模擬 CLI
@@ -18,15 +34,12 @@ function resolveExe(name) {
       ? spawnSync('where.exe', [name], { encoding: 'utf8', windowsHide: true })
       : spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
     const list = String(r.stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    if (process.platform === 'win32' && !list.length) list.push(...defaultPlaces(name));
     const exe = list.find(p => /\.exe$/i.test(p)) || (process.platform !== 'win32' && list[0]);
     if (exe) v = { exe, pre: [], path: exe };
-    else {
-      const shim = list.find(p => /\.cmd$/i.test(p));   // npm 安裝的 .cmd：改成直接用 node 執行它指向的 .js
-      const js = shim && (fs.readFileSync(shim, 'utf8').match(/"%dp0%\\([^"]+\.js)"/) || [])[1];
-      if (js) v = { exe: process.execPath, pre: [path.join(path.dirname(shim), js)], path: shim };
-    }
+    else for (const shim of list.filter(p => /\.cmd$/i.test(p))) if ((v = shimTarget(shim))) break;
   }
-  exeCache.set(name, { v, at: Date.now() });
+  if (v) exeCache.set(name, { v, at: Date.now() }); else exeCache.delete(name);   // 找不到時不記住，裝好後按「重新檢查」就看得到
   return v;
 }
 
@@ -88,7 +101,7 @@ const PROVIDERS = {
       args.push('-');
       return { args, env: {}, input: p => p };
     },
-    setup: { status: ['login', 'status'], login: 'codex login', logout: 'codex logout', install: 'npm install -g @openai/codex', page: 'https://developers.openai.com/codex/cli', needs: ['--ignore-user-config', '--ephemeral', '--json'] },
+    setup: { status: ['login', 'status'], help: ['exec', '--help'], login: 'codex login', logout: 'codex logout', install: 'npm install -g @openai/codex', page: 'https://developers.openai.com/codex/cli', needs: ['--ignore-user-config', '--ephemeral', '--json'] },
     records: ['登入資料：%USERPROFILE%\\.codex\\auth.json', '本程式加上 --ephemeral，不會在 %USERPROFILE%\\.codex\\sessions 留下對話紀錄'],
   },
   gemini: {
@@ -113,6 +126,37 @@ const PROVIDERS = {
     setup: { login: 'grok', install: 'irm https://x.ai/cli/install.ps1 | iex' },
     records: ['未驗證'],
   },
+  // Muse Code 1.5.5：參數、權限與事件格式用官方程式（Linux 版）加本機模擬服務確認過；還沒有用真實帳號或在 Windows 上測試
+  muse: {
+    name: 'Muse Code', exe: 'muse', parser: 'muse', beta: true, image: 'direct', imageNote: '用 Muse Code 的 --image 參數附上圖片（已確認圖片會送出，還沒用真實帳號測試看圖結果）',
+    models: () => ['muse-spark-1.3', 'muse-spark-1.2', 'muse-spark-1.1'], modelNote: '留空會用 Muse Code 的預設模型；如果顯示沒有預設模型，請在這裡填一個。能用哪些模型依你的方案而定',
+    guarantee(level) {
+      const notes = ['還沒有用真實帳號或在 Windows 上測試；權限是用 Muse Code 1.5.5 加模擬服務確認的'];
+      if (level === 'text') notes.push('不提供任何工具（由 Muse Code 的 --preset empty 強制）：不能上網、讀寫檔案或執行指令');
+      else {
+        notes.push('Muse 可以讀取電腦上其他位置的檔案，不限於工作資料夾，本程式無法關閉');
+        if (level === 'exec') notes.push('執行指令的沙盒還沒有驗證，請當成可以存取整台電腦');
+        else notes.push(level === 'write' ? '寫入限制在工作資料夾與系統暫存資料夾，不能執行指令（由 Muse Code 強制）' : '不能寫檔、不能執行指令（由 Muse Code 強制）');
+      }
+      notes.push('不載入你的 Muse hooks 與個人記憶；你自己的 Muse AGENTS.md 仍會一起送出');
+      if (process.env.META_API_KEY) notes.push('這台電腦設定了 META_API_KEY，Muse Code 會優先使用它，可能依用量計費');
+      return { level: level === 'exec' ? 'none' : level === 'text' ? 'enforced' : 'partial', notes };
+    },
+    // Muse Code 不從標準輸入讀提示：提示寫進只有這個帳號能讀的暫存檔，呼叫結束就刪除（{promptFile}、{tempDir} 由 runner 換成實際路徑）
+    build({ level, model, images = [] }) {
+      const args = ['exec', '--json', '--no-session-log', '--no-foreign-personal-context', '--disable-reminders', '--disable-request-user-input', '--contributor-mode', 'off',
+        '--approval-mode', 'never', '--max-model-steps', '16', '-c', 'telemetry.enabled=false', '-c', 'hooks={}'];
+      if (level === 'text') args.push('--preset', 'empty', '--disable-web-tools');
+      if (!atLeast(level, 'write')) args.push('--disable-write');
+      if (level !== 'exec') args.push('--disable-shell');
+      if (model) args.push('--model', model);
+      for (const im of images) args.push('--image', im.path);
+      args.push('--prompt-file', '{promptFile}');
+      return { args, env: { XDG_DATA_HOME: '{tempDir}' }, input: () => '', promptFile: true };
+    },
+    setup: { status: ['usage'], help: ['exec', '--help'], login: 'muse login', logout: 'muse logout', install: 'irm https://dev.meta.ai/install.ps1 | iex', page: 'https://dev.meta.ai/docs/muse-code', needs: ['--prompt-file', '--preset', '--disable-write', '--disable-shell', '--disable-web-tools', '--no-session-log', '--contributor-mode'] },
+    records: ['登入資料：%USERPROFILE%\\.config\\muse\\auth.json', '本程式加上 --no-session-log，並把 Muse 的資料放在呼叫後就刪除的暫存資料夾，不留下對話紀錄', '每次呼叫都關閉 Contributor mode（同意 Meta 用內容訓練模型的選項）'],
+  },
   custom: {
     name: '自訂指令', parser: 'text', image: 'none', imageNote: '無法驗證能否看圖，只會收到文字', models: () => [], modelNote: '',
     guarantee() { return { level: 'none', notes: ['自訂指令的權限與資料保存方式無法驗證'] }; },
@@ -130,7 +174,7 @@ function invocation(ai, { workdir, reduceTraffic = true, images = [] }) {
   const b = P.build({ level: ai.level || 'web', workdir, model: ai.model, isolate: ai.isolate !== false, reduceTraffic, cmd: ai.cmd, images: P.image === 'direct' ? images : [] });
   const name = b.exe || P.exe, r = resolveExe(name);
   if (!r) return { missing: name };
-  return { exe: r.exe, args: [...r.pre, ...b.args], env: b.env, input: b.input, parser: P.parser, argvPrompt: !!P.argvPrompt || b.args.includes('{prompt}'), exePath: r.path };
+  return { exe: r.exe, args: [...r.pre, ...b.args], env: b.env, input: b.input, parser: P.parser, promptFile: !!b.promptFile, argvPrompt: !!P.argvPrompt || b.args.includes('{prompt}'), exePath: r.path };
 }
 const guarantee = ai => (PROVIDERS[ai.provider] || PROVIDERS.custom).guarantee(ai.level || 'web');
 const needsAck = ai => ai.mode === 'auto' && guarantee(ai).level === 'none' && !ai.ack;
@@ -156,8 +200,8 @@ function capabilities(ai) {
   const unverified = P.untested || ai.provider === 'custom';
   if (!unverified && P.guarantee(lv).level === 'none' && ai.provider === 'gemini') return { text: 'yes', image: P.image, search: 'yes', files: 'uncontrolled', exec: 'uncontrolled' };   // 實測無法限制
   return { text: 'yes', image: unverified ? 'unknown' : P.image === 'none' ? 'no' : P.image,
-    search: unverified ? 'unknown' : atLeast(lv, 'web') ? 'yes' : 'off', files: unverified ? 'unknown' : atLeast(lv, 'write') ? 'write' : atLeast(lv, 'read') ? 'read' : 'off',
+    search: unverified ? 'unknown' : atLeast(lv, 'web') ? 'yes' : 'off', files: unverified ? 'unknown' : atLeast(lv, 'write') ? 'write' : atLeast(lv, ai.provider === 'muse' ? 'web' : 'read') ? 'read' : 'off',
     exec: unverified ? 'unknown' : lv === 'exec' ? 'yes' : 'off' };
 }
 
-module.exports = { PROVIDERS, LEVELS, LEVEL_LABEL, resolveExe, invocation, guarantee, needsAck, codexUserModel, atLeast, capabilities, listAgyModels };
+module.exports = { PROVIDERS, LEVELS, LEVEL_LABEL, resolveExe, shimTarget, defaultPlaces, invocation, guarantee, needsAck, codexUserModel, atLeast, capabilities, listAgyModels };

@@ -49,7 +49,7 @@ export async function openPreview(onConfirm) {
 export function openAISettings() {
   const st = S.D.settings, levels = S.D.levels;
   $('#aiform').innerHTML = Object.entries(st.ais).map(([k, a]) => `<div class="aiset2" data-k="${k}">
-    <div class="hd">${av(k)}<b>${esc(a.name)}</b><span class="small">${esc(a.provider === 'custom' ? '自訂指令' : ({ claude: 'Claude Code', codex: 'Codex CLI', gemini: 'Antigravity CLI', grok: 'Grok CLI' })[a.provider] || '')}${a.untested ? '（尚未實測）' : ''}</span><span class="grow"></span>${a.mode === 'auto' ? badge(a.guarantee) : badge({ level: 'manual' })}</div>
+    <div class="hd">${av(k)}<b>${esc(a.name)}</b><span class="small">${esc(a.provider === 'custom' ? '自訂指令' : a.cli || '')}${a.untested ? '（尚未實測）' : a.beta ? '（測試版）' : ''}</span><span class="grow"></span>${a.mode === 'auto' ? badge(a.guarantee) : badge({ level: 'manual' })}</div>
     <div class="row2"><select class="field" data-f="mode"><option value="auto" ${a.mode === 'auto' ? 'selected' : ''}>自動（透過 CLI）</option><option value="manual" ${a.mode === 'manual' ? 'selected' : ''}>手動貼上</option></select>
       <select class="field" data-f="level" ${a.mode === 'manual' ? 'disabled' : ''}>${levels.map(l => `<option value="${l.key}" ${a.level === l.key ? 'selected' : ''}>${l.label}</option>`).join('')}</select></div>
     ${capsHtml(a.caps)}
@@ -106,10 +106,20 @@ function renderSetup() {
     if (r.status === 'incompatible') b.push(btn('page', '更新說明', 1));
     if (r.status === 'not_logged_in') b.push(btn('login', '登入', 1));
     if (r.installed && r.status !== 'incompatible') b.push(btn('test', '測試'));
+    if (r.status === 'manual' && r.provider !== 'custom') b.push(btn('auto', '改成自動'));
     const when2 = r.last?.at ? `（${when(r.last.at)}）` : '';
     return `<div class="srow">${av(r.id)}<div><b>${esc(r.name)}</b><span class="st ${c}">${label}${r.status === 'ok' ? when2 : ''}</span>
       <div class="small sm">${esc(r.next || '')}${r.version ? `<br>版本：${esc(r.version)}` : ''}${r.missingFlags?.length ? `<br>缺少參數：${r.missingFlags.map(esc).join(' ')}` : ''}${r.last && !r.last.ok && r.last.raw ? `<br>原始訊息：${esc(r.last.raw.slice(0, 160))}` : ''}</div></div><div class="sa">${b.join('')}</div></div>`;
   }).join('');
+  const can = testable();
+  $('#setupAll').disabled = !can.length || Object.values(SU.busy).some(Boolean); $('#setupAll').hidden = can.length < 2;
+}
+// 已安裝、版本相容、沒有明確顯示未登入的 AI 才能一次測試
+const testable = () => (SU.list || []).filter(r => r.installed && !['incompatible', 'not_logged_in'].includes(r.status));
+async function runTests(ids) {
+  for (const id of ids) SU.busy[id] = true; renderSetup();
+  await Promise.all(ids.map(async id => { await api('/api/setup/test', { id }); SU.busy[id] = false; }));
+  return checkSetup();
 }
 async function checkSetup() { SU.list = null; renderSetup(); SU.list = await api('/api/setup/check', {}); renderSetup(); }
 export function openSetup() { if (!$('#dlgSetup').open) $('#dlgSetup').showModal(); checkSetup(); }
@@ -117,11 +127,12 @@ export function bindSetup(reload) {
   $('#setupList').onclick = async e => {
     const b = e.target.closest('[data-su]'); if (!b || b.disabled) return;
     const { su, id } = b.dataset;
-    if (su === 'test') { SU.busy[id] = true; renderSetup(); await api('/api/setup/test', { id }); SU.busy[id] = false; return checkSetup(); }
+    if (su === 'test') return runTests([id]);
+    if (su === 'auto') { const r = await api('/api/settings', { ais: { [id]: { mode: 'auto' } } }); if (r.error) return toast(r.error); S.D = { ...S.D, ...r }; renderComposer(); return checkSetup(); }
     await api('/api/setup/open', { id, action: su });
     if (su !== 'page') toast('已開啟視窗，完成後回來按「重新檢查」', 3000);
   };
-  $('#setupRe').onclick = checkSetup;
+  $('#setupRe').onclick = checkSetup; $('#setupAll').onclick = () => runTests(testable().map(r => r.id));
   $('#setupGo').onclick = async () => {
     const ok = (SU.list || []).filter(r => r.status === 'ok').map(r => r.id);
     if (ok.length) { S.pref.ids = ok; savePref(); }

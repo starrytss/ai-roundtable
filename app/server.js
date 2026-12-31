@@ -1,12 +1,13 @@
-// AI圓桌會議 v1.1（山姆蛋實驗室）：Node.js 18+，不需安裝套件
+// AI圓桌會議（山姆蛋實驗室）：Node.js 18+，不需安裝套件
 // 啟動：雙擊「AI圓桌會議」捷徑，或執行 node app/server.js [--app] [--replace] [--port N] [--data-dir 路徑]
 const http = require('http'), fs = require('fs'), path = require('path'), { exec, execFile } = require('child_process');
 const { resolvePaths } = require('./lib/paths');
-const { openStore, newProject, uid, DEFAULT_AIS } = require('./lib/store');
+const { openStore, applyFirstRun, newProject, uid, DEFAULT_AIS } = require('./lib/store');
 const { createEngine } = require('./lib/engine');
 const { scanSkills } = require('./lib/skills');
 const providers = require('./lib/providers');
 const diagnose = require('./lib/diagnose');
+const { sweepTemp } = require('./lib/runner');
 const sec = require('./lib/security');
 const { workdirFor, resolveInside, listFiles } = require('./lib/workspace');
 const { BRIEF_FIELDS, MEM_LABEL } = require('./lib/context');
@@ -48,7 +49,7 @@ const defaultBriefs = lang => lang === 'en' ? EN.briefs() : [
   { name: '供應商比較', fields: { goal: '', audience: '', budget: '', timeline: '', constraints: '', format: '比較表：價格、條件、風險，最後給建議' }, ask: ['goal', 'budget', 'constraints'] },
 ];
 
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const ROOT = path.resolve(__dirname, '..'), UI = path.join(__dirname, 'ui');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const APP = process.argv.includes('--app');
@@ -69,16 +70,12 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
   let store;
   try { store = openStore(paths, protector ? { protector } : {}); }
   catch (e) { console.log('\n無法開啟資料：' + e.message + '\n'); if (open) execFile('mshta', [`javascript:alert(${JSON.stringify('AI圓桌會議無法開啟資料：' + e.message)});close()`]); process.exit(1); }
-  store.purgeExpired();
+  store.purgeExpired(); sweepTemp();
   // 安裝程式記錄的「有訂閱的 AI」：第一次開啟時套用，其他設成手動貼上；只含 AI 代號，用完即刪
   const firstRun = path.join(ROOT, 'first-run.json');
   if (fs.existsSync(firstRun)) {
     try {
-      const fr = JSON.parse(fs.readFileSync(firstRun, 'utf8')), chosen = fr.auto || [];
-      if (!store.db.settings.setupDone) {
-        for (const [k, a] of Object.entries(store.db.settings.ais)) a.mode = chosen.includes(k) ? 'auto' : 'manual';
-        if (['en', 'zh-TW'].includes(fr.lang)) store.db.settings.lang = fr.lang;   // 安裝程式選的語言
-      }
+      applyFirstRun(store.db.settings, JSON.parse(fs.readFileSync(firstRun, 'utf8')));
       store.save();
     } catch {}
     fs.rmSync(firstRun, { force: true });
@@ -163,10 +160,10 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
     const s = db().settings;
     const ais = Object.fromEntries(Object.entries(s.ais).map(([k, a]) => [k, { ...a, guarantee: a.mode === 'manual' ? null : providers.guarantee(a), needsAck: providers.needsAck(a), seat: !DEFAULT_AIS()[k],
       caps: providers.capabilities(a), imageNote: (providers.PROVIDERS[a.provider] || {}).imageNote || '', modelNote: (providers.PROVIDERS[a.provider] || {}).modelNote || '',
-      records: (providers.PROVIDERS[a.provider] || {}).records || [], untested: !!(providers.PROVIDERS[a.provider] || {}).untested, argvPrompt: !!(providers.PROVIDERS[a.provider] || {}).argvPrompt }]));
+      records: (providers.PROVIDERS[a.provider] || {}).records || [], untested: !!(providers.PROVIDERS[a.provider] || {}).untested, beta: !!(providers.PROVIDERS[a.provider] || {}).beta, cli: (providers.PROVIDERS[a.provider] || {}).name || '', argvPrompt: !!(providers.PROVIDERS[a.provider] || {}).argvPrompt }]));
     return {
       version: VERSION, settings: { ...s, ais, briefTemplates: s.briefTemplates || defaultBriefs(s.lang), relayTemplates: s.relayTemplates || defaultRelays(s.lang), teamTemplates: s.teamTemplates || defaultTeams(s.lang) },
-      outputTemplates: Object.entries(outputs.OUTPUT_TEMPLATES).map(([key, v]) => ({ key, name: v.name })), levels: providers.LEVELS.map(k => ({ key: k, label: providers.LEVEL_LABEL[k] })),
+      outputTemplates: Object.entries(outputs.OUTPUT_TEMPLATES).map(([key, v]) => ({ key, name: v.name })), seatTypes: Object.values(DEFAULT_AIS()).map(a => ({ provider: a.provider, name: a.name, cli: providers.PROVIDERS[a.provider].name })), levels: providers.LEVELS.map(k => ({ key: k, label: providers.LEVEL_LABEL[k] })),
       briefFields: BRIEF_FIELDS, memLabels: MEM_LABEL, queue: (db().queue || []).slice(-50).map(({ req, ...q }) => ({ ...q, q: String(req?.q || '').slice(0, 60), ids: req?.ids, mode: req?.mode })), queuePaused: !!db().queuePaused,
       projects: db().projects.map(p => ({ ...p, materials: (p.materials || []).map(({ text, ...m }) => ({ ...m, chars: (text || '').length })), chats: p.chats.map(c => ({ id: c.id, title: c.title, updated: c.updated, status: (c.turns.at(-1) || {}).status, tags: c.tags || [], branchOf: c.branchOf ? { cid: c.branchOf.cid, title: c.branchOf.title } : undefined })).sort((a, b) => b.updated - a.updated) })),
       privacy: { ...store.state, dataDir: paths.dataDir, workRoot: paths.workRoot, backups: store.listBackups().length },
@@ -389,13 +386,13 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
         return { models: list.map(x => (typeof x === 'string' ? { id: x, name: x } : x)), note: P.modelNote || '' };
       }
       case '/api/ais/add': {   // 新增席位：同一家 AI 用不同模型或角色多坐一位
-        const prov = ['claude', 'codex', 'gemini', 'grok'].includes(b.provider) ? b.provider : null; if (!prov) throw new Error('請選擇 AI 類型');
-        const id = 'seat' + uid().slice(-8);
-        S.ais[id] = { ...DEFAULT_AIS()[{ codex: 'chatgpt', claude: 'claude', gemini: 'gemini', grok: 'grok' }[prov]], name: String(b.name || '').trim().slice(0, 30) || '新席位', model: String(b.model || '').trim().slice(0, 80), role: String(b.role || '').trim().slice(0, 300), ack: false };
+        const base = Object.values(DEFAULT_AIS()).find(a => a.provider === b.provider); if (!base) throw new Error('請選擇 AI 類型');
+        const id = 'seat' + uid().slice(-8), mode = Object.entries(DEFAULT_AIS()).filter(([k, a]) => a.provider === b.provider && S.ais[k]).map(([k]) => S.ais[k].mode)[0] || base.mode;   // 跟原本那位一樣用自動或手動
+        S.ais[id] = { ...base, mode, name: String(b.name || '').trim().slice(0, 30) || '新席位', model: String(b.model || '').trim().slice(0, 80), role: String(b.role || '').trim().slice(0, 300), ack: false };
         store.save(); return stateView();
       }
       case '/api/ais/delete': {
-        if (DEFAULT_AIS()[b.id]) throw new Error('內建的四個 AI 不能刪除，可以改成手動貼上或不勾選');
+        if (DEFAULT_AIS()[b.id]) throw new Error('內建的 AI 不能刪除，可以改成手動貼上或不勾選');
         if (engine.busy) throw new Error('討論進行中，請等它結束');
         delete S.ais[b.id]; store.save(); return stateView();
       }
@@ -432,8 +429,11 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
     throw new Error('未知的操作');
   }
 
-  console.log(`AI圓桌會議 v${VERSION}（山姆蛋實驗室）已啟動：http://localhost:${actual}（這個視窗請保持開啟）`);
-  console.log('資料位置：' + paths.dataDir + '（加密：' + store.state.encryption + '）');
+  // 自動測試時不輸出：中文訊息會混進 Node 測試執行器的二進位通道，偶爾讓測試誤判失敗
+  if (!process.env.NODE_TEST_CONTEXT) {
+    console.log(`AI圓桌會議 v${VERSION}（山姆蛋實驗室）已啟動：http://localhost:${actual}（這個視窗請保持開啟）`);
+    console.log('資料位置：' + paths.dataDir + '（加密：' + store.state.encryption + '）');
+  }
   if (open) openWindow(actual);
   return { server, port: actual, token, store, engine, paths, quit };
 }
@@ -454,9 +454,10 @@ function installScript(cmd) {
   if (!url) return `Write-Host '將執行：${cmd}'; if ((Read-Host '確認安裝請輸入 Y') -eq 'Y') { ${cmd} }`;
   return `Write-Host '將從官方網址下載並執行安裝程式：' -ForegroundColor Yellow; Write-Host '${url}'; Write-Host '本程式無法驗證這個腳本的內容，請確認網址是官方來源。'; if ((Read-Host '確認安裝請輸入 Y') -eq 'Y') { ${cmd} }`;
 }
+// 先重讀一次系統 PATH，剛安裝好的 CLI 不必重開 AI圓桌會議 就能登入。
 // 指令以 -EncodedCommand 傳入，避免 cmd 把引號或 | 誤解；指令只會來自 providers.js 寫死的清單
 function openConsole(title, command) {
-  const enc = Buffer.from(`$Host.UI.RawUI.WindowTitle = 'AI圓桌會議：${title.replace(/'/g, '')}'; ${command}`, 'utf16le').toString('base64');
+  const enc = Buffer.from(`$Host.UI.RawUI.WindowTitle = 'AI圓桌會議：${title.replace(/'/g, '')}'; $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:Path; ${command}`, 'utf16le').toString('base64');
   execFile('cmd', ['/c', 'start', '', 'powershell', '-NoProfile', '-NoExit', '-EncodedCommand', enc], { windowsHide: true }, () => {});
 }
 function openWindow(port) {

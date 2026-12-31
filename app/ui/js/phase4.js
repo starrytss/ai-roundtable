@@ -134,7 +134,7 @@ export function bindAnon() {
 }
 
 /* ---------- AI 設定：模型清單、能力、新增席位 ---------- */
-const CAP = { yes: ['yes', '可'], direct: ['yes', '直接'], tool: ['yes', '用工具'], write: ['yes', '讀寫'], read: ['yes', '唯讀'], off: ['', '關閉'], no: ['no', '不支援'], unknown: ['', '未驗證'], manual: ['', '手動'], uncontrolled: ['no', '無法控制'] };
+const CAP = { yes: ['yes', '可'], direct: ['yes', '直接'], tool: ['yes', '用工具'], write: ['yes', '讀寫'], read: ['yes', '唯讀'], off: ['', '不開放'], no: ['no', '不支援'], unknown: ['', '未驗證'], manual: ['', '手動'], uncontrolled: ['no', '無法控制'] };
 export function capsHtml(c) {
   if (!c) return '';
   const cell = (label, v) => { const [cls, t] = CAP[v] || ['', v]; return `<span class="${cls}">${label}：${t}</span>`; };
@@ -146,12 +146,25 @@ export async function loadModels(id, input) {
   dl.innerHTML = r.models.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
   if (input && r.note) input.title = r.note;
 }
-export async function addSeat(after) {
-  const provider = prompt('新增席位：要用哪一家？輸入 claude、codex、gemini 或 grok', 'claude'); if (!provider) return;
-  const name = prompt('席位名稱', provider === 'codex' ? 'ChatGPT 第二席' : '第二席'); if (!name) return;
-  const r = await api('/api/ais/add', { provider: provider.trim().toLowerCase(), name });
-  if (r.error) return toast(r.error, 4000);
-  S.D = { ...S.D, ...r }; toast('已新增席位，可以設定模型與角色'); after();
+export function addSeat(after) {
+  const ais = S.D.settings.ais, types = S.D.seatTypes || [];
+  $('#seatProv').innerHTML = types.map(t => `<option value="${t.provider}">${esc(t.name)} (${esc(t.cli)})</option>`).join('');
+  let auto = '';   // 自動帶入的名稱；使用者改過就不再覆蓋
+  const fill = async () => {
+    const t = types.find(x => x.provider === $('#seatProv').value), n = Object.values(ais).filter(a => a.provider === t.provider).length + 1;
+    if ($('#seatName').value === auto) $('#seatName').value = auto = `${t.name} ${n}`;
+    const id = Object.keys(ais).find(k => ais[k].provider === t.provider), r = id ? await api('/api/models', { id }) : {};
+    if ($('#seatProv').value === t.provider) $('#seatModels').innerHTML = (r.models || []).map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  };
+  for (const i of ['#seatName', '#seatModel', '#seatRole']) $(i).value = '';
+  $('#seatProv').onchange = fill; fill();
+  $('#seatAdd').onclick = async () => {
+    const name = $('#seatName').value.trim(); if (!name) return $('#seatName').focus();
+    const r = await api('/api/ais/add', { provider: $('#seatProv').value, name, model: $('#seatModel').value, role: $('#seatRole').value });
+    if (r.error) return toast(r.error, 4000);
+    S.D = { ...S.D, ...r }; $('#dlgSeat').close(); toast('已新增席位'); after();
+  };
+  $('#dlgSeat').showModal(); $('#seatProv').focus();
 }
 export async function deleteSeat(id, after) {
   if (!confirm(`刪除席位「${ai(id).name}」？`)) return;

@@ -11,6 +11,7 @@ const DEFAULT_AIS = () => ({
   claude: { name: 'Claude', provider: 'claude', mode: 'auto', level: 'web', role: '', model: '', cmd: '', ack: false },
   grok: { name: 'Grok', provider: 'grok', mode: 'manual', level: 'web', role: '', model: '', cmd: '', ack: false },
   gemini: { name: 'Gemini', provider: 'gemini', mode: 'auto', level: 'web', role: '', model: '', cmd: '', ack: false },
+  muse: { name: 'Muse', provider: 'muse', mode: 'manual', level: 'web', role: '', model: '', cmd: '', ack: false },   // 既有使用者更新後也是手動貼上，在連線檢查改成自動
 });
 const LANGS = ['en', 'zh-TW'];
 const DEFAULT_SETTINGS = () => ({
@@ -22,8 +23,8 @@ const newProject = name => ({ id: uid(), name: name || '預設專案', instructi
 const emptyDb = () => ({ schema: SCHEMA, settings: DEFAULT_SETTINGS(), projects: [newProject()], queue: [] });
 
 // ---------- v1.0 → v2 遷移 ----------
-const EXE = { chatgpt: 'codex', claude: 'claude', gemini: 'agy', grok: 'grok' };
-const PROVIDER = { chatgpt: 'codex', claude: 'claude', gemini: 'gemini', grok: 'grok' };
+const EXE = { chatgpt: 'codex', claude: 'claude', gemini: 'agy', grok: 'grok', muse: 'muse' };
+const PROVIDER = { chatgpt: 'codex', claude: 'claude', gemini: 'gemini', grok: 'grok', muse: 'muse' };
 function migrateAi(key, old = {}) {
   const def = DEFAULT_AIS()[key] || { name: old.name || key, provider: 'custom', mode: 'auto', level: 'web', role: '', model: '', cmd: '', ack: false };
   if (old.provider) return { ...def, ...old };              // 已經是新格式
@@ -195,4 +196,14 @@ function openStore(paths, { protector = cs.dpapiProtector(), now = () => Date.no
   };
 }
 
-module.exports = { openStore, migrate, emptyDb, newProject, uid, DEFAULT_AIS, SCHEMA, LANGS };
+// 套用安裝程式的選擇。已經用過的程式保留原本設定；只有第一次問到 Muse 時回答「要用」，才把它改成自動
+function applyFirstRun(s, fr) {
+  const chosen = Array.isArray(fr.auto) ? fr.auto : [];
+  if (!s.setupDone) {
+    for (const [k, a] of Object.entries(s.ais)) a.mode = chosen.includes(k) ? 'auto' : 'manual';
+    if (LANGS.includes(fr.lang)) s.lang = fr.lang;
+  } else if (chosen.includes('muse') && !s.museAsked && s.ais.muse) s.ais.muse.mode = 'auto';
+  s.museAsked = true;
+}
+
+module.exports = { openStore, applyFirstRun, migrate, emptyDb, newProject, uid, DEFAULT_AIS, SCHEMA, LANGS };
