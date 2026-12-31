@@ -3,8 +3,9 @@ param([string]$App = (Join-Path $env:LOCALAPPDATA 'Roundtable'))
 $data = Join-Path $env:LOCALAPPDATA 'AI-Roundtable'
 # 語言跟安裝時的選擇一樣；舊版沒有記錄就用中文
 $langFile = Join-Path $App 'lang.txt'
-$EN = (Test-Path $langFile) -and ((Get-Content $langFile -Raw).Trim() -eq 'en')
-function T($en, $zh) { if ($EN) { $en } else { $zh } }
+# 語言旗標不能叫 $EN：PowerShell 變數不分大小寫，會被 T 的 $en 參數蓋掉，選中文也只顯示英文
+$english = (Test-Path $langFile) -and ((Get-Content $langFile -Raw).Trim() -eq 'en')
+function T($en, $zh) { if ($english) { $en } else { $zh } }
 function Ask($q) { do { $a = Read-Host "$q  (Y/N)" } until ($a -match '^[YyNn]'); return $a -match '^[Yy]' }
 Write-Host ''
 Write-Host (T '  AI Roundtable · Uninstall' '  AI圓桌會議 · 解除安裝') -ForegroundColor Cyan
@@ -50,11 +51,12 @@ if ((Test-Path $data) -and -not (Get-ChildItem $data -Force -ErrorAction Silentl
 
 # 4. 各家 CLI 與登入狀態：預設不動
 Write-Host ''
-Write-Host (T 'The AI command-line tools (codex, claude, agy, grok) and their sign-ins were not removed; you can still use them on their own.' '各家 AI 的命令列工具（codex、claude、agy、grok）與它們的登入狀態沒有被移除，你仍可單獨使用。')
-Write-Host (T 'Their own data: Claude Code in %USERPROFILE%\.claude, Codex in %USERPROFILE%\.codex, Antigravity in %USERPROFILE%\.gemini\antigravity-cli.' '它們自己保存的資料：Claude Code 在 %USERPROFILE%\.claude、Codex 在 %USERPROFILE%\.codex、Antigravity 在 %USERPROFILE%\.gemini\antigravity-cli。')
-if (Ask (T 'Sign out of Claude Code and Codex now?' '要現在登出 Claude Code 與 Codex 嗎？')) {
+Write-Host (T 'The AI command-line tools (codex, claude, agy, grok, muse) and their sign-ins were not removed; you can still use them on their own.' '各家 AI 的命令列工具（codex、claude、agy、grok、muse）與它們的登入狀態沒有被移除，你仍可單獨使用。')
+Write-Host (T 'Their own data: Claude Code in %USERPROFILE%\.claude, Codex in %USERPROFILE%\.codex, Antigravity in %USERPROFILE%\.gemini\antigravity-cli, Muse Code in %USERPROFILE%\.config\muse.' '它們自己保存的資料：Claude Code 在 %USERPROFILE%\.claude、Codex 在 %USERPROFILE%\.codex、Antigravity 在 %USERPROFILE%\.gemini\antigravity-cli、Muse Code 在 %USERPROFILE%\.config\muse。')
+if (Ask (T 'Sign out of Claude Code, Codex and Muse Code now?' '要現在登出 Claude Code、Codex 與 Muse Code 嗎？')) {
   if (Get-Command claude -ErrorAction SilentlyContinue) { claude auth logout }
   if (Get-Command codex -ErrorAction SilentlyContinue) { codex logout }
+  if (Get-Command muse -ErrorAction SilentlyContinue) { muse logout }
   Write-Host (T 'Sign out of Antigravity and Grok following their own instructions.' 'Antigravity 與 Grok 請依各自的說明登出。')
 }
 Write-Host ''

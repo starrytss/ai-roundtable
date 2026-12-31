@@ -115,6 +115,13 @@ test('the interface dictionary keeps placeholders consistent and translates whol
   assert.equal(tr('送出（Ctrl+Enter）'), 'Send (Ctrl+Enter)');
   assert.equal(tr('Claude 第 2 輪失敗：還沒登入，或登入已過期。'), 'Claude failed in round 2: Not signed in, or the sign-in expired.');
   assert.equal(tr('ChatGPT 用量：未知　Claude 用量：未知'), 'ChatGPT usage: unknown　Claude usage: unknown');
+  // 每家 AI 的權限說明、圖片與模型說明、保存紀錄、錯誤說明都要有英文
+  const { PROVIDERS, LEVELS } = require('../app/lib/providers.js');
+  for (const [k, P] of Object.entries(PROVIDERS)) {
+    const texts = [P.imageNote, P.modelNote, ...P.records, ...LEVELS.flatMap(l => P.guarantee(l).notes)].filter(Boolean);
+    for (const x of texts) assert.doesNotMatch(tr(x), CJK, `${k}: ${x}`);
+  }
+  for (const m of ['no default model available', 'prompt is too long', 'usage limit', 'max turns', 'not logged in']) assert.doesNotMatch(tr(require('../app/lib/errors.js').classify(new Error(m)).text), CJK, m);
   assert.equal(tr('市場研究的重點'), '市場研究的重點', 'text the user wrote is not half-translated');
   assert.equal(tr('職務：市場規模與競品'), 'Role: 市場規模與競品', 'user content inside a label stays as written');
 });

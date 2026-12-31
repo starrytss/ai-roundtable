@@ -2,7 +2,7 @@
 :root {
   --bg:#faf9f5; --side:#f3f1ea; --surface:#ffffff; --sunk:#f1eee6; --hover:#ebe7dd; --ink:#1f1e1c; --mut:#6c6960; --faint:#9b978d; --line:#e7e3d9; --line2:#d8d3c6;
   --gold:#a8741f; --gold-bg:#f8f1e2; --user:#efebe2; --user-ink:#1f1e1c; --danger:#bf3b2b; --link:#2a62a8; --ok:#2e7d50;
-  --chatgpt:#10a37f; --claude:#d97757; --gemini:#4285f4; --grok:#7d7d85;
+  --chatgpt:#10a37f; --claude:#d97757; --gemini:#4285f4; --grok:#7d7d85; --muse:#7a5af0;
   --shadow:0 1px 2px rgba(31,30,28,.04), 0 2px 8px rgba(31,30,28,.04);
   --shadow2:0 2px 4px rgba(31,30,28,.04), 0 10px 32px rgba(31,30,28,.08);
   /* 英文用系統字，中文自動落到正黑體；標題用襯線字 */
