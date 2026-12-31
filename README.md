@@ -1,6 +1,6 @@
 # AI Roundtable (AI圓桌會議)
 
-Seat the ChatGPT, Claude, Gemini and Grok subscriptions you already have around one table: each AI makes its own proposal, they challenge each other, and a moderator writes up the conclusion.
+Seat the ChatGPT, Claude, Gemini, Grok and Muse subscriptions you already have around one table: each AI makes its own proposal, they challenge each other, and a moderator writes up the conclusion.
 
 - A Windows 10/11 desktop app. Every AI runs through the **official command-line tool** on your computer and signs in with **your own account**. No API keys needed
 - An AI you don't subscribe to can still join in "manual paste" mode
@@ -9,12 +9,12 @@ Seat the ChatGPT, Claude, Gemini and Grok subscriptions you already have around 
 
 > The interface is available in English and Traditional Chinese, and the AIs answer in the language you ask in. 中文說明請看官網：https://samtss.com/tools/ai-roundtable/
 >
-> This tool is not an official product of OpenAI, Anthropic, Google or xAI.
+> This tool is not an official product of OpenAI, Anthropic, Google, xAI or Meta.
 
 ## Download and install
 
 1. Open the latest version on the [**Releases**](https://github.com/starrytss/ai-roundtable/releases/latest) page
-2. Under **Assets** below the release notes (expand it if collapsed), click **`AI_Roundtable_Setup_v1.6.1.zip`**
+2. Under **Assets** below the release notes (expand it if collapsed), click **`AI_Roundtable_Setup_v1.7.0.zip`**
    - You do **not** need `Source code (zip)` or `Source code (tar.gz)`. Those are for developers
 3. Right-click the downloaded zip → "Extract All". Don't run anything from inside the zip
 4. Double-click **`Setup.bat`** in the extracted folder and choose English (press Enter) or 中文
@@ -25,7 +25,7 @@ Seat the ChatGPT, Claude, Gemini and Grok subscriptions you already have around 
 **Verify the file (optional)**: every release includes `SHA256SUMS.txt`. Run this in PowerShell and compare the result with the value in that file.
 
 ```powershell
-Get-FileHash .\AI_Roundtable_Setup_v1.6.1.zip
+Get-FileHash .\AI_Roundtable_Setup_v1.7.0.zip
 ```
 
 **Upgrading**: download the new version and run `Setup.bat` again. Your conversations and settings are kept. A v1.0 plain-text `data.json` is migrated and encrypted on first launch, and the old file is left for you to delete.
@@ -44,6 +44,7 @@ Get-FileHash .\AI_Roundtable_Setup_v1.6.1.zip
 | ChatGPT | Codex CLI | Writes are sandboxed to the work folder; it can still read files on your computer |
 | Gemini | Antigravity (`agy`) | This app cannot restrict its file and command access, so you must confirm before first use |
 | Grok | — | Not tested yet |
+| Muse (beta) | Muse Code | "Text only" gives it no tools. At other levels Muse Code blocks writing and commands as set, but it can still read files on your computer. Not tested with a real account or on Windows yet |
 
 ## Features
 
@@ -63,7 +64,7 @@ Get-FileHash .\AI_Roundtable_Setup_v1.6.1.zip
 ## Data and privacy
 
 - The local API listens only on `127.0.0.1`, uses a new token on every start and checks Host and Origin, so it only accepts the app's own window
-- Prompts go to the official CLIs through standard input and never pass through a third-party server
+- Prompts go to the official CLIs through standard input and never pass through a third-party server. Muse Code can't read standard input, so its prompt goes through a temporary file that is deleted when the call ends (Grok takes it as a command-line argument)
 - Conversations and settings are stored in `%LOCALAPPDATA%\AI-Roundtable`, encrypted with AES-256-GCM, with the key protected by Windows DPAPI. Attached images are stored as original files without encryption
 - Back up, restore, export (optionally password-protected) and set a retention period. Optionally mask emails, phone numbers, card numbers, API keys and other sensitive data before sending
 
@@ -73,6 +74,7 @@ Full notes are on [Releases](https://github.com/starrytss/ai-roundtable/releases
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| [v1.7.0](https://github.com/starrytss/ai-roundtable/releases/tag/v1.7.0) | 2026-12-31 | Muse can join through Meta's official Muse Code (beta); long Chinese answers no longer get garbled; test all AIs at once; newly installed AIs are found without restarting |
 | [v1.6.1](https://github.com/starrytss/ai-roundtable/releases/tag/v1.6.1) | 2026-10-25 | Interface redesign: warmer colors and type, a three-part input area with icon tools, the same sidebar layout in English and Chinese |
 | [v1.6.0](https://github.com/starrytss/ai-roundtable/releases/tag/v1.6.0) | 2026-10-25 | English and Chinese interface (English by default for new installs), English prompts and templates, bilingual installer; AIs answer in the language of your question |
 | [v1.5.0](https://github.com/starrytss/ai-roundtable/releases/tag/v1.5.0) | 2026-10-25 | Team roles for this chat: each AI researches its own direction and the moderator integrates; research team templates; the same AI can take two seats with different directions |

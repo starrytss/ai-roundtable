@@ -27,8 +27,8 @@ const build = { app: 'AI圓桌會議', version: VERSION, commit, dirty, committe
 entries.push({ name: 'BUILD.json', data: Buffer.from(JSON.stringify(build, null, 2) + '\n') });
 entries.sort((a, b) => a.name.localeCompare(b.name));
 
-// 最小的 zip 寫入器（deflate、UTF-8 檔名、固定時間）
-const dosTime = (d => ({ time: (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate() }))(when);
+// 最小的 zip 寫入器（deflate、UTF-8 檔名、固定時間；用 UTC，在任何時區建置都得到同一個檔案）
+const dosTime = (d => ({ time: (d.getUTCHours() << 11) | (d.getUTCMinutes() << 5) | (d.getUTCSeconds() >> 1), date: ((d.getUTCFullYear() - 1980) << 9) | ((d.getUTCMonth() + 1) << 5) | d.getUTCDate() }))(when);
 const parts = [], central = []; let offset = 0;
 for (const e of entries) {
   const name = Buffer.from(e.name, 'utf8'), raw = e.data, comp = zlib.deflateRawSync(raw, { level: 9 }), crc = zlib.crc32(raw);

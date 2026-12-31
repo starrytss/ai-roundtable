@@ -131,7 +131,7 @@ function createEngine({ store, skills = () => [], runCli = run, onChange = () =>
         const inv = providers.invocation(step.kind === 'analysis' ? { ...ai, level: 'text' } : ai, { workdir: ctx.workdir, reduceTraffic: S().privacy.reduceTraffic, images: imgs });   // 查核整理只看文字，不開工具
         if (inv.missing) throw err('missing', `找不到程式 ${inv.missing}`);
         const r = await runCli(inv, payload.prompt, { cwd: ctx.workdir, timeoutMs: S().limits.timeoutMin * 60000, signal: active.ac.signal,
-          onEvent: ev => { if (ev.type !== 'text') { busy.events.push(ev); if (busy.events.length > 60) busy.events.shift(); } busy.last = ev; onChange(); } });
+          onEvent: ev => { if (ev.type === 'tool' && ev.kind) { busy.events.push(ev); if (busy.events.length > 60) busy.events.shift(); } busy.last = ev; onChange(); } });
         text = r.text; step.usage = r.usage || null; step.events = r.events.filter(e => e.type === 'tool').slice(0, 60);
         if (r.rateLimit) (S().usage = S().usage || {})[step.ai] = { rateLimit: r.rateLimit, at: Date.now() };
       }

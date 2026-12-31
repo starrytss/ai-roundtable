@@ -38,7 +38,7 @@ async function check(id, ai, last) {
   const v = await quick(x.exe, [...x.pre, '--version']); r.version = (v.out.split(/\r?\n/)[0] || '').slice(0, 80);
   const needs = P?.setup?.needs || [];
   if (needs.length) {
-    const h = await quick(x.exe, [...x.pre, ...(ai.provider === 'codex' ? ['exec', '--help'] : ['--help'])]);
+    const h = await quick(x.exe, [...x.pre, ...(P.setup.help || ['--help'])]);
     r.missingFlags = needs.filter(f => !h.out.includes(f)); r.compatible = h.out ? !r.missingFlags.length : null;
     if (r.compatible === false) return { ...r, status: 'incompatible', next: NEXT.incompatible };
   }

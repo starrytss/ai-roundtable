@@ -2,7 +2,7 @@
 
 Status: ✅ done　🟡 partly done　⏳ to do　⏸ deferred　(Tests: simulated = CLI simulated by `test/fake-cli.mjs`; real = real accounts and CLIs)
 
-Last updated: 2026-10-25　Version: v1.6.0 (tag `v1.6.0`, developed in starrytss/ai-roundtable); v1.5.0; v1.4.0 (samtss-lab commit `d0f6fb6`), v1.3.0 (commit `2ef856c`), v1.2.0 (commit `d297995`) and v1.1.0 (commit `5311b68`) are kept as recoverable versions
+Last updated: 2026-12-31　Version: v1.7.0 (tag `v1.7.0`, developed in starrytss/ai-roundtable); v1.6.1; v1.6.0; v1.5.0; v1.4.0 (samtss-lab commit `d0f6fb6`), v1.3.0 (commit `2ef856c`), v1.2.0 (commit `d297995`) and v1.1.0 (commit `5311b68`) are kept as recoverable versions
 
 ## 2. Before starting
 
@@ -13,7 +13,7 @@ Last updated: 2026-10-25　Version: v1.6.0 (tag `v1.6.0`, developed in starrytss
 | Keep other work | ✅ | Kept other people's commits such as the cover image and the About studio; fixed a test the cover commit didn't update |
 | Source, installer and page match | ✅ | v1.0 source `ad02310` is byte-identical to `AI_Roundtable_Setup_v1.0.zip`; v1.1 onward, see CHANGELOG |
 | Recoverable versions and data backup | ✅ | v1.0 source stays in Git; automatic backup on start and before migration; migration tested on a copy of real user data, then the copy was deleted and the original's hash was unchanged |
-| CLI versions and capabilities | ✅ | Claude Code 2.1.310, Codex CLI 0.164.0, Antigravity agy 1.4.7, Grok not installed; event formats recorded in `test/fixtures` |
+| CLI versions and capabilities | ✅ | Claude Code 2.1.310, Codex CLI 0.164.0, Antigravity agy 1.4.7, Grok not installed; Muse Code 1.5.5 (Linux build, simulated service, no account); event formats recorded in `test/fixtures` |
 
 ## 3. P0 security and privacy
 
@@ -94,4 +94,5 @@ Last updated: 2026-10-25　Version: v1.6.0 (tag `v1.6.0`, developed in starrytss
 | Source matches installer | ✅ | build tests (two builds identical, bytes identical after Windows extraction) |
 | English and Chinese interface | ✅ | i18n tests (simulated) + every dialog checked in English for untranslated text + real accounts: English UI with English and Chinese questions, Chinese UI with an English question; answers followed the question language |
 | Team roles for this chat | ✅ | team tests (simulated) + real accounts: ChatGPT, Claude and a Claude seat on three directions, Claude integrating, all 7 calls succeeded |
+| Muse (v1.7) | 🟡 | `test/muse.test.mjs`: permission flags, prompt file removed after every outcome, event parsing from real CLI output, Windows launcher resolution (simulated). The real Muse Code 1.5.5 was run through the app's own runner against a simulated service on Linux at the text, web and write levels. Not done: a real Meta account, Windows, web search results, running commands |
 | Real-account tests | 🟡 | Claude, Codex, Antigravity connections and event formats; a real Claude + ChatGPT discussion, consensus and evidence, and a 2-step relay; a full discussion of the same image by all three; the v1.5 team discussion; v1.6 English and mixed-language discussions; Grok not tested; Setup.bat not run end to end on a fresh computer |
