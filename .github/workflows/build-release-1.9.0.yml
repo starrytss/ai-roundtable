@@ -1,0 +1,39 @@
+name: Build and verify the AI Roundtable 1.9.0 release draft
+on:
+  push:
+    branches: ['release/build-v1.9.0']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.repository == 'starrytss/ai-roundtable'
+    permissions:
+      contents: write
+    env:
+      TARGET: f0a5f1e09b1e9dbc9a0d41b9bcac1f182fc9887f
+      ARCHIVE: AI_Roundtable_Setup_v1.9.0.zip
+      EXPECTED: c2fa5a52eb744c32e6f73f7d8ba8f92368a651c95da107be59a607d29e321082
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: f0a5f1e09b1e9dbc9a0d41b9bcac1f182fc9887f
+          persist-credentials: false
+      - name: Reproduce the installer from the tested commit
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$TARGET"
+          test -z "$(git status --porcelain)"
+          node scripts/build.mjs
+          cd dist
+          echo "$EXPECTED  $ARCHIVE" | sha256sum -c -
+          sha256sum -c SHA256SUMS.txt
+          unzip -tq "$ARCHIVE"
+      - name: Attach verified files to the existing unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/starrytss/ai-roundtable/releases/506421698 | jq -e --arg sha "$TARGET" '.draft and (.target_commitish == $sha) and (.tag_name == "v1.9.0") and (.assets | length == 0)'
+          gh release upload v1.9.0 "dist/$ARCHIVE" dist/SHA256SUMS.txt --repo starrytss/ai-roundtable
