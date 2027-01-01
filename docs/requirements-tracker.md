@@ -2,7 +2,7 @@
 
 Status: ✅ done　🟡 partly done　⏳ to do　⏸ deferred　(Tests: simulated = CLI simulated by `test/fake-cli.mjs`; real = real accounts and CLIs)
 
-Last updated: 2027-01-01　Version: v1.8.0 (tag `v1.8.0`, developed in starrytss/ai-roundtable); v1.7.0; v1.6.1; v1.6.0; v1.5.0; v1.4.0 (samtss-lab commit `d0f6fb6`), v1.3.0 (commit `2ef856c`), v1.2.0 (commit `d297995`) and v1.1.0 (commit `5311b68`) are kept as recoverable versions
+Last updated: 2027-01-01　Version: v1.9.0 (tag `v1.9.0`, developed in starrytss/ai-roundtable); v1.8.0; v1.7.0; v1.6.1; v1.6.0; v1.5.0; v1.4.0 (samtss-lab commit `d0f6fb6`), v1.3.0 (commit `2ef856c`), v1.2.0 (commit `d297995`) and v1.1.0 (commit `5311b68`) are kept as recoverable versions
 
 ## 2. Before starting
 

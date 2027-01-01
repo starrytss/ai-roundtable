@@ -1,4 +1,4 @@
-﻿AI Roundtable v1.9.0-rc.1
+﻿AI Roundtable v1.9.0
 ==================
 by SamEgg Lab
 English guide and source code: https://github.com/starrytss/ai-roundtable
@@ -15,7 +15,7 @@ Before setup, confirm the source and compare the ZIP's SHA-256 with SHA256SUMS.t
 3. Choose the AIs you use. Before downloading an official installer, Setup shows its URL and waits for your confirmation
 4. An "AI Roundtable" shortcut appears on your desktop. The first launch runs a connection check; click "Test" to confirm each AI really answers
 
-[New in this release candidate]
+[New in v1.9.0]
 - Pick a task on the home screen. Changing tasks keeps your draft and mentions.
 - Preview recipients and relay stages. Estimated API calls are counts, not prices.
 - Change a condition after a discussion to draft a follow-up quoting its conclusion. You choose when to send it.
@@ -34,7 +34,7 @@ Before setup, confirm the source and compare the ZIP's SHA-256 with SHA256SUMS.t
 This tool is not an official product of OpenAI, Anthropic, Google, xAI or Meta.
 
 
-AI圓桌會議 v1.9.0-rc.1
+AI圓桌會議 v1.9.0
 ================
 山姆蛋實驗室 SamEgg Lab 製作
 使用說明與常見問題：https://samtss.com/tools/ai-roundtable/
@@ -50,7 +50,7 @@ AI圓桌會議 v1.9.0-rc.1
 3. 依畫面選擇要使用的 AI；需要下載官方安裝程式時會先顯示網址，確認後才執行
 4. 完成後桌面會出現「AI圓桌會議」。第一次開啟會做「連線檢查」，按「測試」確認每個 AI 真的能回答
 
-【v1.9.0-rc.1 試用版】
+【v1.9.0 新增】
 - 首頁選任務會保留已輸入的問題與點名。套用前可以先看分工。
 - 可逐席及逐棒檢查傳送內容。畫面估計的是呼叫次數，實際費用依各家計價。
 - 會後按「換個條件追問」，引用原結論並把新條件加入草稿，確認後再自行送出。

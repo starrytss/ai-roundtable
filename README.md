@@ -14,10 +14,10 @@ Seat the ChatGPT, Claude, Gemini, Grok and Muse subscriptions you already have a
 
 ## Download and install
 
-1. Open [**v1.8.0 on GitHub Releases**](https://github.com/starrytss/ai-roundtable/releases/tag/v1.8.0) for the published installer. The local v1.9.0-rc.1 build is a preview.
-2. Under **Assets** below the release notes (expand it if collapsed), click **`AI_Roundtable_Setup_v1.8.0.zip`**
+1. Open [**v1.9.0 on GitHub Releases**](https://github.com/starrytss/ai-roundtable/releases/tag/v1.9.0) for the published installer.
+2. Under **Assets** below the release notes (expand it if collapsed), click **`AI_Roundtable_Setup_v1.9.0.zip`**
    - You do **not** need `Source code (zip)` or `Source code (tar.gz)`. Those are for developers
-   - Before opening the archive, run `Get-FileHash .\AI_Roundtable_Setup_v1.8.0.zip` in PowerShell and compare the hash with `SHA256SUMS.txt` on the same release page. Stop if they differ.
+   - Before opening the archive, run `Get-FileHash .\AI_Roundtable_Setup_v1.9.0.zip` in PowerShell and compare the hash with `SHA256SUMS.txt` on the same release page. Stop if they differ.
 3. Right-click the downloaded zip → "Extract All". Don't run anything from inside the zip
 4. Double-click **`Setup.bat`** in the extracted folder and choose English (press Enter) or 中文
    - If Windows warns about the publisher and you cannot confirm the source, cancel setup.
@@ -77,6 +77,7 @@ Full notes are on [Releases](https://github.com/starrytss/ai-roundtable/releases
 
 | Version | Date | Highlights |
 | --- | --- | --- |
+| [v1.9.0](https://github.com/starrytss/ai-roundtable/releases/tag/v1.9.0) | 2027-01-01 | Pick a task, review each recipient, revisit a decision with new conditions, and export complete relay results |
 | [v1.8.0](https://github.com/starrytss/ai-roundtable/releases/tag/v1.8.0) | 2027-01-01 | New interface with a round-table start screen; each AI can also connect with your own API key; key variables on the computer no longer switch a subscription to usage billing |
 | [v1.7.0](https://github.com/starrytss/ai-roundtable/releases/tag/v1.7.0) | 2026-12-31 | Muse can join through Meta's official Muse Code (beta); long Chinese answers no longer get garbled; test all AIs at once; newly installed AIs are found without restarting |
 | [v1.6.1](https://github.com/starrytss/ai-roundtable/releases/tag/v1.6.1) | 2026-10-25 | Interface redesign: warmer colors and type, a three-part input area with icon tools, the same sidebar layout in English and Chinese |
