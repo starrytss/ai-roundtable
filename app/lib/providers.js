@@ -1,10 +1,32 @@
 // 各家 CLI 的串接設定：權限等級 → CLI 自己支援並強制的參數；提示一律走標準輸入，不放在命令列參數
 // guarantee：enforced = 由 CLI 強制；partial = 部分由 CLI 強制（notes 寫清楚哪裡不行）；none = 無法限制，只能在提示裡要求
 const fs = require('fs'), path = require('path'), os = require('os'), { spawnSync } = require('child_process');
+const { APIS } = require('./api');
 
 const LEVELS = ['text', 'web', 'read', 'write', 'exec'];
 const LEVEL_LABEL = { text: '只用文字回答', web: '可搜尋與讀網頁', read: '可讀取工作資料夾', write: '可寫入工作資料夾', exec: '可執行指令' };
 const atLeast = (level, min) => LEVELS.indexOf(level) >= LEVELS.indexOf(min);
+
+// ---------- 連接方式：官方程式（用你登入的帳號）、API 金鑰、手動貼上 ----------
+const isApi = ai => ai.mode === 'auto' && ai.via === 'api' && !!APIS[ai.provider];
+// API 沒有檔案與指令工具，只分能不能上網；官方程式的權限設定另外保留，切換回去時照舊
+const levelOf = ai => (isApi(ai) ? (ai.apiWeb === false ? 'text' : 'web') : ai.level || 'web');
+
+// 這些環境變數會讓官方程式改用 API 金鑰或雲端帳號付費，而不是你登入的訂閱；呼叫時預設拿掉
+const KEY_ENV = {
+  claude: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_PROFILE', 'ANTHROPIC_FEDERATION_RULE_ID', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'],
+  codex: ['CODEX_API_KEY', 'OPENAI_API_KEY', 'OPENAI_BASE_URL'],
+  gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
+  grok: ['XAI_API_KEY'],
+  muse: ['META_API_KEY', 'MODEL_API_KEY'],
+};
+const dropEnv = ai => (ai.useEnvKey ? [] : KEY_ENV[ai.provider] || []);
+// Windows 的環境變數名稱不分大小寫
+function childEnv(ai, extra = {}, env = process.env) {
+  const drop = new Set(dropEnv(ai));
+  return { ...Object.fromEntries(Object.entries(env).filter(([k]) => !drop.has(k.toUpperCase()))), ...extra };
+}
+const foundEnv = (ai, env = process.env) => { const has = new Set(Object.keys(env).filter(k => env[k]).map(k => k.toUpperCase())); return (KEY_ENV[ai.provider] || []).filter(k => has.has(k)); };
 
 // ---------- 找到實際的執行檔（不經過 cmd.exe）----------
 // 有些官方安裝程式放的是 .cmd 啟動器：npm 的指向 .js，Muse Code 的旁邊有版本檔與 muse-bin-<版本>.exe。都換成直接執行真正的程式
@@ -139,7 +161,6 @@ const PROVIDERS = {
         else notes.push(level === 'write' ? '寫入限制在工作資料夾與系統暫存資料夾，不能執行指令（由 Muse Code 強制）' : '不能寫檔、不能執行指令（由 Muse Code 強制）');
       }
       notes.push('不載入你的 Muse hooks 與個人記憶；你自己的 Muse AGENTS.md 仍會一起送出');
-      if (process.env.META_API_KEY) notes.push('這台電腦設定了 META_API_KEY，Muse Code 會優先使用它，可能依用量計費');
       return { level: level === 'exec' ? 'none' : level === 'text' ? 'enforced' : 'partial', notes };
     },
     // Muse Code 不從標準輸入讀提示：提示寫進只有這個帳號能讀的暫存檔，呼叫結束就刪除（{promptFile}、{tempDir} 由 runner 換成實際路徑）
@@ -169,14 +190,22 @@ const PROVIDERS = {
 };
 
 // 回傳一次呼叫需要的一切；argv 裡的 {prompt} 只有 grok 與自訂指令會用到
-function invocation(ai, { workdir, reduceTraffic = true, images = [] }) {
+function invocation(ai, { workdir, reduceTraffic = true, images = [], key = '', lang }) {
   const P = PROVIDERS[ai.provider]; if (!P) throw new Error('不支援的 AI 類型：' + ai.provider);
+  if (isApi(ai)) return { api: true, provider: ai.provider, key, model: ai.apiModel || APIS[ai.provider].model, web: levelOf(ai) === 'web', images, lang, missingKey: !key };
   const b = P.build({ level: ai.level || 'web', workdir, model: ai.model, isolate: ai.isolate !== false, reduceTraffic, cmd: ai.cmd, images: P.image === 'direct' ? images : [] });
   const name = b.exe || P.exe, r = resolveExe(name);
   if (!r) return { missing: name };
-  return { exe: r.exe, args: [...r.pre, ...b.args], env: b.env, input: b.input, parser: P.parser, promptFile: !!b.promptFile, argvPrompt: !!P.argvPrompt || b.args.includes('{prompt}'), exePath: r.path };
+  return { exe: r.exe, args: [...r.pre, ...b.args], env: b.env, baseEnv: () => childEnv(ai), input: b.input, parser: P.parser, promptFile: !!b.promptFile, argvPrompt: !!P.argvPrompt || b.args.includes('{prompt}'), exePath: r.path };
 }
-const guarantee = ai => (PROVIDERS[ai.provider] || PROVIDERS.custom).guarantee(ai.level || 'web');
+function guarantee(ai) {
+  if (!isApi(ai)) return (PROVIDERS[ai.provider] || PROVIDERS.custom).guarantee(ai.level || 'web');
+  const notes = ['直接呼叫官方 API，沒有任何工具碰得到你的電腦：不能讀寫檔案，也不能執行指令'];
+  if (levelOf(ai) === 'web') notes.push('搜尋與讀網頁在這家公司的伺服器上進行，可能另外計費');
+  notes.push('費用由你的 API 帳號依用量支付，和訂閱方案分開');
+  return { level: 'enforced', notes };
+}
+const API_RECORDS = ['API 金鑰加密存在這台電腦，不會放進備份與匯出檔', '對話內容依這家公司的 API 條款處理'];
 const needsAck = ai => ai.mode === 'auto' && guarantee(ai).level === 'none' && !ai.ack;
 
 // agy models 的輸出：每行「模型代號<Tab>顯示名稱」；結果快取 10 分鐘
@@ -197,6 +226,7 @@ function listAgyModels() {
 function capabilities(ai) {
   const P = PROVIDERS[ai.provider] || PROVIDERS.custom, lv = ai.level || 'web', manual = ai.mode === 'manual';
   if (manual) return { text: 'yes', image: 'manual', search: 'manual', files: 'no', exec: 'no' };
+  if (isApi(ai)) return { text: 'yes', image: 'direct', search: levelOf(ai) === 'web' ? 'yes' : 'off', files: 'no', exec: 'no' };
   const unverified = P.untested || ai.provider === 'custom';
   if (!unverified && P.guarantee(lv).level === 'none' && ai.provider === 'gemini') return { text: 'yes', image: P.image, search: 'yes', files: 'uncontrolled', exec: 'uncontrolled' };   // 實測無法限制
   return { text: 'yes', image: unverified ? 'unknown' : P.image === 'none' ? 'no' : P.image,
@@ -204,4 +234,4 @@ function capabilities(ai) {
     exec: unverified ? 'unknown' : lv === 'exec' ? 'yes' : 'off' };
 }
 
-module.exports = { PROVIDERS, LEVELS, LEVEL_LABEL, resolveExe, shimTarget, defaultPlaces, invocation, guarantee, needsAck, codexUserModel, atLeast, capabilities, listAgyModels };
+module.exports = { PROVIDERS, LEVELS, LEVEL_LABEL, resolveExe, shimTarget, defaultPlaces, invocation, guarantee, needsAck, codexUserModel, atLeast, capabilities, listAgyModels, isApi, levelOf, childEnv, foundEnv, KEY_ENV, API_RECORDS };

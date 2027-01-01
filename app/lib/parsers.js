@@ -46,8 +46,8 @@ function createParser(kind) {
         else if (it.type === 'reasoning') out.push({ type: 'thinking' });
         else if (it.type === 'web_search') out.push({ type: 'tool', phase: 'end', name: 'web_search', kind: 'search', query: it.action?.query || it.query || '',
           domains: (it.results || []).map(r => r.domain || r.url).filter(Boolean).slice(0, 10) });
-        else out.push({ type: 'tool', phase: 'end', name: it.type });
-      } else if (j.type === 'turn.completed') { usage = j.usage || null; final = texts.at(-1) ?? ''; }
+        else if (it.type !== 'error') out.push({ type: 'tool', phase: 'end', name: it.type });   // error 項目是提醒（例如改用另一種連線），不是工具
+      } else if (j.type === 'turn.completed') { usage = j.usage || null; final = texts.at(-1) ?? ''; error = ''; }   // 途中的 error（例如重新連線）已經恢復，真正失敗會是 turn.failed
       else if (j.type === 'turn.failed' || j.type === 'error') error = String(j.error?.message || j.message || j.error || 'Codex 執行失敗');
     },
     agy(j, out) {

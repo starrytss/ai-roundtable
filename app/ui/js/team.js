@@ -1,5 +1,5 @@
 // 這個對話的分工：每位 AI 這次往哪個方向研究，主持人負責整合；可存成研究團隊範本
-import { $, S, api, esc, ai, av, toast, savePref } from './core.js';
+import { $, S, api, esc, ai, av, toast, savePref, ico } from './core.js';
 import { renderComposer } from './composer.js';
 
 const short = (s, n = 18) => (s.length > n ? s.slice(0, n) + '…' : s);
@@ -10,7 +10,7 @@ export function teamChip() {
   const roles = teamRoles(); if (!roles || $('#mode').value === 'relay') return '';
   const ids = S.pref.ids || [], on = ids.filter(id => roles[id]), off = ids.filter(id => !roles[id]);
   const mod = ids.length > 1 ? `　·　主持人整合：${esc(ai($('#mod').value).name)}` : '';
-  return `<span class="skchip"><b>👥 這個對話的分工</b><small>${on.map(id => `${esc(ai(id).name)}：${esc(short(roles[id]))}`).join('　') || '勾選的 AI 都沒有指定職務'}${off.length ? `　·　未指定：${off.map(id => esc(ai(id).name)).join('、')}` : ''}${mod}</small><button data-editteam title="編輯">✎</button><button data-rmteam title="清除分工">✕</button></span>`;
+  return `<span class="skchip">${ico('team')}<b>這個對話的分工</b><small>${on.map(id => `${esc(ai(id).name)}：${esc(short(roles[id]))}`).join('　') || '勾選的 AI 都沒有指定職務'}${off.length ? `　·　未指定：${off.map(id => esc(ai(id).name)).join('、')}` : ''}${mod}</small><button data-editteam title="編輯">✎</button><button data-rmteam title="清除分工">✕</button></span>`;
 }
 
 let draft = null;

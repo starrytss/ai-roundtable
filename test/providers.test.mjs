@@ -119,3 +119,11 @@ test('missing CLI is reported instead of throwing', () => {
   assert.deepEqual(invocation({ provider: 'custom', cmd: 'definitely-not-installed-xyz --a', level: 'web' }, { workdir: '.' }), { missing: 'definitely-not-installed-xyz' });
   process.env.RT_FAKE_CLI = saved;
 });
+
+test('Codex: a dropped connection that recovers keeps the answer; a failed turn is still an error', () => {
+  const ev = list => { const p = createParser('codex'); p.push(list.map(x => JSON.stringify(x)).join('\n') + '\n'); return p.end(); };
+  const ok = ev([{ type: 'turn.started' }, { type: 'error', message: 'Reconnecting... 2/5' }, { type: 'item.completed', item: { type: 'error', message: 'Falling back' } }, { type: 'item.completed', item: { type: 'agent_message', text: 'answer' } }, { type: 'turn.completed', usage: {} }]);
+  assert.equal(ok.text, 'answer'); assert.ok(!ok.error);
+  const bad = ev([{ type: 'item.completed', item: { type: 'agent_message', text: 'half' } }, { type: 'error', message: 'usage limit' }, { type: 'turn.failed', error: { message: 'usage limit' } }]);
+  assert.match(bad.error, /usage limit/);
+});

@@ -1,5 +1,5 @@
 // 第四階段：圖片附件、任務佇列、本機搜尋與標籤、收藏、匿名比較、新增席位
-import { $, S, api, esc, ai, av, toast, savePref, when, P } from './core.js';
+import { $, S, api, esc, ai, av, toast, savePref, when, P, ico } from './core.js';
 import { renderExtras, refreshCheck, req } from './composer.js';
 import { md } from './md.js';
 
@@ -27,7 +27,7 @@ export function bindImages() {
 export function imageChips() {
   const ids = S.pref.images || [];
   if (!ids.length) return '';
-  return `<span class="skchip"><b>🖼 圖片 ${ids.length} 張</b>${ids.map(id => thumbs[id] ? `<img class="thumb" src="${thumbs[id].url}" alt="${esc(thumbs[id].name)}">` : '').join('')}<small>只存在這台電腦（原檔，未加密）</small><button data-rmimg title="移除圖片">✕</button></span>`;
+  return `<span class="skchip">${ico('image')}<b>圖片 ${ids.length} 張</b>${ids.map(id => thumbs[id] ? `<img class="thumb" src="${thumbs[id].url}" alt="${esc(thumbs[id].name)}">` : '').join('')}<small>只存在這台電腦（原檔，未加密）</small><button data-rmimg title="移除圖片">✕</button></span>`;
 }
 export async function clearImages(deleteFiles) {
   if (deleteFiles) for (const id of S.pref.images || []) await api('/api/attachments/delete', { pid: S.pid, cid: S.cid, id });

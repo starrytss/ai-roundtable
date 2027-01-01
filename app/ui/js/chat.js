@@ -1,5 +1,5 @@
-// 對話內容：每一步一張卡片、真實狀態與原因、單獨重試與續跑、只顯示 CLI 真的回報的進度
-import { $, S, esc, ai, av, col, secs, when, badge, STATUS, reasonText, evText } from './core.js';
+// 對話內容：每一步一張卡片、真實狀態與原因、單獨重試與續跑、只顯示真的回報的進度
+import { $, S, esc, ai, av, col, secs, when, badge, STATUS, reasonText, evText, ico } from './core.js';
 import { md as markdown } from './md.js';
 import { tr } from './i18n.js';
 
@@ -33,7 +33,7 @@ function sources(s) {
   const ev = (s.events || []).filter(e => e.phase === 'end' || e.url || e.query);
   const urls = [...new Set(ev.map(e => e.url).filter(Boolean))].slice(0, 8), qs = [...new Set(ev.map(e => e.query).filter(Boolean))].slice(0, 5);
   if (!urls.length && !qs.length) return '';
-  return `<div class="src">${qs.length ? '搜尋：' + qs.map(esc).join('、') : ''}${urls.length ? `${qs.length ? '<br>' : ''}讀取：${urls.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`).join('、')}` : ''}<span class="mtag">（由 CLI 事件記錄，不代表內容已查證）</span></div>`;
+  return `<div class="src">${qs.length ? '搜尋：' + qs.map(esc).join('、') : ''}${urls.length ? `${qs.length ? '<br>' : ''}讀取：${urls.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`).join('、')}` : ''}<span class="mtag">（工具紀錄，不代表內容已查證）</span></div>`;
 }
 function meta(s) {
   const m = [];
@@ -47,15 +47,16 @@ function card(t, s, extra = '') {
   const key = s.id, long = (s.text || '').length > 900, open = expanded.has(key);
   texts[key] = s.text;
   const role = s.kind === 'answer' && t.mode !== 'relay' && t.roles && t.roles[s.ai];   // 這一題的分工
-  const head = `<div class="hd">${av(s.ai)}<span class="nm">${esc(ai(s.ai).name)}</span>${role ? `<span class="mtag" title="${esc(role)}">${esc(role.length > 16 ? role.slice(0, 16) + '…' : role)}</span>` : ''}${extra}<span class="tm">${s.ms ? secs(s.ms) : ''}</span>`;
+  const head = `<div class="hd">${av(s.ai)}<span class="nm">${esc(ai(s.ai).name)}</span>${role ? `<span class="mtag" title="${esc(role)}">${esc(role.length > 16 ? role.slice(0, 16) + '…' : role)}</span>` : ''}${extra}<span class="tm">${s.ms ? secs(s.ms) : ''}${s.via === 'api' ? ' · API' : ''}</span><span class="grow"></span>`;
   if (['error', 'stopped', 'interrupted', 'skipped'].includes(s.status)) {
     const e = s.error || {}, label = { error: '失敗', stopped: '已中止', interrupted: '已中斷', skipped: '已略過' }[s.status];
     const btns = [];
     if (s.kind === 'answer' && s.status !== 'skipped') btns.push(`<button class="btn" data-retry="${s.id}" data-turn="${t.id}">只重試這一步</button>`);
+    if (e.action === 'settings') btns.push(`<button class="btn" data-aiset="${s.ai}">開啟 AI 設定</button>`);
     if (e.action === 'login' || e.action === 'install' || e.action === 'update') btns.push(`<button class="btn" data-setup>開啟連線檢查</button>`);
     return `<div class="card err" style="--c:${col(s.ai)}">${head}</div><div class="bd">${label}：${esc(e.text || '')}</div>${meta(s)}${btns.length ? `<div class="acts2">${btns.join('')}</div>` : ''}</div>`;
   }
-  return `<div class="card" id="step-${s.id}" data-step="${s.id}" data-turn="${t.id}" data-ai="${s.ai}" data-round="${s.round ?? ''}" style="--c:${col(s.ai)}">${head}<button class="fav ${s.favorite ? 'on' : ''}" data-fav="${s.id}" data-turn="${t.id}" title="${s.favorite ? '取消收藏' : '收藏這則回答（和專案記憶分開）'}">${s.favorite ? '★' : '☆'}</button><button class="cp" data-quote="${s.id}" data-turn="${t.id}" title="引用這則回答追問">追問</button><button class="cp" data-copytext="${esc(key)}">複製</button></div>
+  return `<div class="card" id="step-${s.id}" data-step="${s.id}" data-turn="${t.id}" data-ai="${s.ai}" data-round="${s.round ?? ''}" style="--c:${col(s.ai)}">${head}<button class="cp" data-quote="${s.id}" data-turn="${t.id}" title="引用這則回答追問">${ico('quote')}<span>追問</span></button><button class="cp" data-copytext="${esc(key)}" title="複製">${ico('copy')}</button><button class="cp fav ${s.favorite ? 'on' : ''}" data-fav="${s.id}" data-turn="${t.id}" title="${s.favorite ? '取消收藏' : '收藏這則回答（和專案記憶分開）'}">${s.favorite ? '★' : '☆'}</button></div>
     ${s.stale ? '<div class="meta2 stale">這是在其他 AI 重試之前產生的回答，參考的上一輪內容已不同。</div>' : ''}
     <div class="bd md ${long && !open ? 'clamp' : ''}">${md(s.text)}</div>
     ${long ? `<button class="more" data-exp="${esc(key)}">${open ? '收合' : '展開全文'}</button>` : ''}${sources(s)}${meta(s)}</div>`;
@@ -64,7 +65,7 @@ function busyCard(b) {
   const a = ai(b.ai), manual = a.mode !== 'auto', quiet = !manual && ['grok', 'custom'].includes(a.provider);
   const prog = manual ? '等待你貼上回覆（下方「手動貼上」）'
     : b.events?.length ? `<ul class="prog">${b.events.slice(-5).map(e => `<li>${esc(evText(e))}</li>`).join('')}</ul>`
-    : b.last?.type === 'text' ? '正在回答…' : b.last?.type === 'thinking' ? '思考中…' : quiet ? '已送出，等待回覆（這個 CLI 不回報進度）' : '已送出，等待回覆…';
+    : b.last?.type === 'text' ? '正在回答…' : b.last?.type === 'thinking' ? '思考中…' : quiet ? '已送出，等待回覆（這個程式不回報進度）' : '已送出，等待回覆…';
   return `<div class="card busy" style="--c:${col(b.ai)}"><div class="hd">${av(b.ai)}<span class="nm">${esc(a.name)}</span><span class="tm" data-since="${b.since}"></span></div>
     <div class="bd"><span class="dots"><span></span><span></span><span></span></span>${typeof prog === 'string' && !prog.startsWith('<') ? esc(prog) : prog}</div></div>`;
 }
@@ -95,7 +96,7 @@ function analysisBlock(t) {
     ${list('分歧', a.disagreements, x => `<li>${esc(x.point)}<ul class="notes">${x.positions.map(p => `<li>${esc(p.by)}：${esc(p.stance)}${p.reason ? `（${esc(p.reason)}）` : ''}</li>`).join('')}</ul></li>`)}
     ${a.claims.length ? `<label>主張與證據</label>${a.claims.map((c, i) => { const [cls, lab] = CLAIM[c.status] || CLAIM.unverified; return `<div class="row2" style="align-items:flex-start"><span class="st ${cls}" style="font-size:11.5px;white-space:nowrap">${lab}</span><div style="flex:1">${esc(c.claim)}<div class="small">${c.by.length ? by(c.by) + '　' : ''}${c.sources.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>${c.readHits.includes(u) ? '（有讀取紀錄）' : ''}`).join('、')}${c.check ? `<br>${esc(c.check)}` : ''}${c.note ? `<br>${esc(c.note)}` : ''}</div></div><button class="btn" data-verify="${i}" data-turn="${t.id}">指定查證</button></div>`; }).join('')}` : ''}
     ${list('還需要查證', a.toVerify, x => `<li>${esc(x)}</li>`)}${list('需要你決定', a.toDecide, x => `<li>${esc(x)}</li>`)}
-    ${a.sources.length ? `<label>實際讀取過的來源（CLI 工具紀錄）</label><ul class="notes">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a>　${esc(ai(x.ai).name)} · ${x.at ? new Date(x.at).toLocaleTimeString().slice(0, 5) : ''}</li>`).join('')}</ul>` : '<div class="small">這場討論沒有任何讀取網頁的紀錄。</div>'}
+    ${a.sources.length ? `<label>實際讀取過的來源（工具紀錄）</label><ul class="notes">${a.sources.map(x => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">${esc(x.url)}</a>　${esc(ai(x.ai).name)} · ${x.at ? new Date(x.at).toLocaleTimeString().slice(0, 5) : ''}</li>`).join('')}</ul>` : '<div class="small">這場討論沒有任何讀取網頁的紀錄。</div>'}
   </div></details>`;
 }
 
@@ -113,37 +114,55 @@ function statusBlock(t, last, running) {
   if (t.status === 'waiting' && t.waitingAfter && !S.run) return t.mode === 'relay' ? relayReviewBlock(t) : interveneBlock(t);
   const L = live(t), failed = L.filter(s => s.kind === 'answer' && !s.userSkipped && ['error', 'stopped', 'skipped'].includes(s.status));
   const okAns = L.some(s => s.kind === 'answer' && s.status === 'ok'), sum = L.filter(s => s.kind === 'summary').pop();
-  const btn = [];
+  const btn = [], more = [];   // btn：下一步最常做的；more：收進「更多」
   if (failed.length && !S.run) btn.push(`<button class="btn gold" data-retryall="${t.id}">重試失敗的 AI（${failed.length}）</button>`);
   if (t.ids.length > 1 && okAns && (!sum || sum.status !== 'ok') && !S.run) btn.push(`<button class="btn" data-resum="${t.id}">只重做主持人總結</button>`);
   if (['interrupted', 'stopped'].includes(t.status) && L.some(s => ['pending', 'interrupted'].includes(s.status)) && !S.run) btn.push(`<button class="btn" data-resume="${t.id}">續跑未完成的步驟</button>`);
-  if (last && t.ids.length > 1 && t.mode !== 'relay' && ['done', 'partial'].includes(t.status) && !S.run) btn.push(`<button class="btn" data-more="${t.id}">再討論一輪</button>`);
-  if (t.summary) btn.push(`<button class="btn" data-mem="${t.id}">＋ 加入專案記憶</button><button class="btn" data-copysum="${t.id}">複製結論</button>`);
-  if (okAns && t.ids.length > 1 && !S.run) btn.push(`<button class="btn" data-analyze="${t.id}">整理共識與證據</button>`);
-  if (t.mode !== 'relay' && t.ids.length > 1 && !S.run && L.filter(s => s.kind === 'answer' && s.status === 'ok').length >= 2) btn.push(`<button class="btn" data-anon="${t.id}">匿名比較</button>`);
-  if (t.summary && !S.run) btn.push(`<button class="btn" data-outfile="${t.id}">產生檔案</button>`);
-  if (!S.run) btn.push(`<button class="btn" data-cmp="${t.id}">比較版本</button>`);
-  if ((okAns || L.some(s => s.kind === 'stage' && s.status === 'ok')) && !S.run) btn.push(`<button class="btn" data-branch="${t.id}">建立分支</button>`);
-  btn.push(`<button class="btn" data-reask="${t.id}">重新提問</button>`);
+  if (t.summary) btn.push(`<button class="btn" data-copysum="${t.id}">${ico('copy')}複製結論</button>`);
+  if (t.summary && !S.run) btn.push(`<button class="btn" data-outfile="${t.id}">${ico('brief')}產生檔案</button>`);
+  if (last && t.ids.length > 1 && t.mode !== 'relay' && ['done', 'partial'].includes(t.status) && !S.run) btn.push(`<button class="btn" data-more="${t.id}">${ico('discuss')}再討論一輪</button>`);
+  if (t.summary) more.push(`<button data-mem="${t.id}">加入專案記憶</button>`);
+  if (okAns && t.ids.length > 1 && !S.run) more.push(`<button data-analyze="${t.id}">整理共識與證據</button>`);
+  if (t.mode !== 'relay' && t.ids.length > 1 && !S.run && L.filter(s => s.kind === 'answer' && s.status === 'ok').length >= 2) more.push(`<button data-anon="${t.id}">匿名比較</button>`);
+  if (!S.run) more.push(`<button data-cmp="${t.id}">比較版本</button>`);
+  if ((okAns || L.some(s => s.kind === 'stage' && s.status === 'ok')) && !S.run) more.push(`<button data-branch="${t.id}">建立分支</button>`);
+  more.push(`<button data-reask="${t.id}">重新提問</button>`);
   const reasons = (t.reasons || []).filter(r => !['stopped', 'interrupted'].includes(r.code) || t.status !== r.code);
   const hint = (t.hints || []).find(h => h.code === 'low_novelty');
   return `<div class="tstatus"><span class="st ${t.status}">${STATUS[t.status] || esc(t.status)}</span>${t.status === 'interrupted' ? '<span class="small">程式在討論中被關閉，已完成的回答都保留了。</span>' : ''}</div>
     ${reasons.length ? `<ul class="reasons">${reasons.map(r => `<li>${reasonText(r)}</li>`).join('')}</ul>` : ''}
     ${hint ? `<div class="notice">第 ${hint.round} 輪和上一輪的內容很接近，新增資訊不多（以文字重疊估算）。可以直接用結論，或改成「整理共識與證據」後只針對分歧查證。內容接近不代表結論正確。</div>` : ''}
-    <div class="tools">${btn.join('')}</div>`;
+    <div class="tools">${btn.join('')}<details class="menu"><summary class="btn">更多${ico('down')}</summary><div class="menu-b">${more.join('')}</div></details></div>`;
+}
+
+// 討論進度：每一輪（或每一棒）與結論走到哪裡，只在進行中顯示
+function track(t, busy) {
+  const L = live(t), relay = t.mode === 'relay', M = MODES[t.mode] || MODES.discuss, now = new Set(busy.map(b => (b.kind === 'summary' ? 'sum' : b.round)));
+  const step = (key, list, label, sub) => { const c = now.has(key) ? 'now' : list.length && list.every(s => s.status !== 'pending') ? 'past' : ''; return `<li class="${c}"><i></i><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</li>`; };
+  const rounds = relay ? (t.stages || []).map((st, i) => step(i + 1, L.filter(s => s.kind === 'stage' && s.round === i + 1), `第 ${i + 1} 棒`, esc(st.role)))
+    : Array.from({ length: t.rounds }, (_, i) => step(i + 1, L.filter(s => s.kind === 'answer' && s.round === i + 1), `第 ${i + 1} 輪`, i ? M.pn : M.p1));
+  return `<ol class="track">${rounds.join('')}${relay ? '' : step('sum', L.filter(s => s.kind === 'summary'), '結論')}</ol>`;
 }
 
 function richQ(v) {
   return esc(v).replace(/(https?:\/\/[^\s<>"'）)\]】」，。、]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\$([A-Za-z0-9][\w.-]*)/g, '<span class="bsk">$$$1</span>');
 }
 
+// 歡迎畫面的圓桌：每位 AI 坐在桌邊，點座位就能請它上桌或離席
+function tableHtml() {
+  const ks = Object.keys(S.D.settings.ais), on = S.pref.ids || [];
+  return `<div class="table"><div class="top"><b id="seatcount">${on.length} 位上桌</b><span>點座位就能換人</span></div>${ks.map((k, i) => {
+    const a = (-90 + i * 360 / ks.length) * Math.PI / 180;
+    return `<button class="seat" data-seat="${k}" aria-pressed="${on.includes(k)}" style="--c:${col(k)};left:${(50 + 42 * Math.cos(a)).toFixed(1)}%;top:${(50 + 38 * Math.sin(a)).toFixed(1)}%">${av(k)}<span>${esc(ai(k).name)}</span></button>`; }).join('')}</div>`;
+}
+
 export function renderChat() {
   const box = $('#inner'), log = $('#log'), chat = S.chat;
   if (!chat || !chat.turns.length) {
-    $('#title').textContent = chat ? chat.title : 'AI圓桌會議';
-    box.innerHTML = `<div class="welcome"><div class="seats">${Object.keys(S.D.settings.ais).map(av).join('')}</div><h1>讓 AI 們圍坐一桌</h1>
-      <p>提出問題，它們會各自提案、互相挑戰，最後由主持人整理出結論。送出前會先列出這次會傳給哪些 AI。</p>
-      <div class="modes">${Object.entries(MODES).map(([k, m]) => `<button class="mode" data-mode="${k}" data-ex="${esc(m.ex)}"><b>${m.name}</b><small>${m.d}</small><em>試試：${esc(m.ex)}</em></button>`).join('')}</div>
+    $('#title').textContent = chat ? chat.title : 'AI圓桌會議'; log.scrollTop = 0;
+    box.innerHTML = `<div class="welcome">${tableHtml()}<h1>讓 AI 們圍坐一桌</h1>
+      <p>提出問題，它們會各自提案、互相挑戰，最後由主持人整理出結論。</p>
+      <div class="modes">${Object.entries(MODES).map(([k, m]) => `<button class="mode" data-mode="${k}" data-ex="${esc(m.ex)}">${ico(k)}<b>${m.name}</b><small>${m.d}</small><em>${esc(m.ex)}</em></button>`).join('')}</div>
       <div class="credit">AI圓桌會議 v${esc(S.D.version)} · 由 <a href="https://samtss.com/" target="_blank" rel="noopener noreferrer">山姆蛋實驗室 SamEgg Lab</a> 製作　·　<a href="https://samtss.com/tools/ai-roundtable/" target="_blank" rel="noopener noreferrer">使用說明與常見問題</a></div></div>`;
     return;
   }
@@ -159,8 +178,9 @@ export function renderChat() {
     let h = `<div class="ask"><div class="bubble">${richQ(t.q)}</div><div class="meta">
       ${t.mode === 'relay' ? `<span class="chip">分工接力</span><span class="chip">${(t.stages || []).length} 棒</span>` : solo ? '' : `<span class="chip">${M.name}</span><span class="chip">${t.rounds} 輪</span>`}${t.branchBase ? `<span class="chip">分支起點：第 ${t.branchBase.round} ${t.mode === 'relay' ? '棒' : '輪'}</span>` : ''}${t.redact ? '<span class="chip">已開啟遮蔽</span>' : ''}<span>傳給：${who}</span> · ${when(t.at)}</div>
       ${t.quote ? `<blockquote class="small" style="margin:4px 0 0;max-width:min(720px,88%)">引用 ${esc(ai(t.quote.ai).name)}${t.quote.round ? ` 第 ${t.quote.round} 輪` : ''}：${esc(t.quote.text.slice(0, 160))}${t.quote.text.length > 160 ? '…' : ''}${t.quote.stepId ? ` <span class="lnk" data-goto="${esc(t.quote.stepId)}">跳到原文</span>` : ''}</blockquote>` : ''}
-      ${t.brief ? `<div class="small">📋 ${esc(t.brief.template || '任務簡報')}：${Object.entries(t.brief.fields).filter(([, v]) => v).map(([k, v]) => `${esc((S.D.briefFields.find(f => f[0] === k) || [k, k])[1])} ${esc(v.slice(0, 40))}`).join('　')}</div>` : ''}
+      ${t.brief ? `<div class="small">${ico('brief')} ${esc(t.brief.template || '任務簡報')}：${Object.entries(t.brief.fields).filter(([, v]) => v).map(([k, v]) => `${esc((S.D.briefFields.find(f => f[0] === k) || [k, k])[1])} ${esc(v.slice(0, 40))}`).join('　')}</div>` : ''}
       ${(t.notes || []).length ? `<ul class="notes">${t.notes.map(n => `<li>補充${n.round ? `（第 ${n.round} 輪後）` : ''}：${esc(n.text)}</li>`).join('')}</ul>` : ''}</div>`;
+    if (!solo && (running || t.status === 'waiting')) h += track(t, busy);
     const answers = r => L.filter(s => s.kind === 'answer' && s.round === r && !busyIds.has(s.id) && s.status !== 'pending').sort((x, y) => t.ids.indexOf(x.ai) - t.ids.indexOf(y.ai));
     if (t.mode === 'relay') {
       (t.stages || []).forEach((st, i) => {

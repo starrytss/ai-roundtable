@@ -12,10 +12,23 @@ const RULES = [
   ['network', /ENOTFOUND|ECONNRESET|ECONNREFUSED|network|getaddrinfo|socket hang up/i, '網路連線失敗，請確認網路後重試。', 'retry'],
 ];
 
+// API 連接的錯誤已經在 api.js 依狀態碼分好類，直接對應說明
+const API_ERR = {
+  apikey: ['API 金鑰不能用：可能貼錯、已停用，或沒有這個模型的權限。請到「AI 設定」重新設定金鑰。', 'settings'],
+  billing: ['這個 API 帳號沒有可用的額度，請到這家公司的 API 後台確認付款方式或儲值。', null],
+  quota: ['API 用量已達上限或呼叫太頻繁，請稍後再試。', 'retry'],
+  model: ['找不到這個模型，或這把金鑰不能使用它。請到「AI 設定」換一個模型。', 'settings'],
+  toolong: [RULES.find(r => r[0] === 'toolong')[2], 'retry'],
+  server: ['對方的服務暫時忙碌或故障，請稍後重試。', 'retry'],
+  network: [RULES.find(r => r[0] === 'network')[2], 'retry'],
+  refusal: ['這個 AI 依它的安全規則拒絕回答這次的內容。', 'retry'],
+};
+
 function classify(err) {
   const raw = String(err?.message ?? err ?? '');
   if (err?.code === 'ABORT') return { kind: 'abort', text: '已中止。', action: null, raw };
   if (err?.code === 'TIMEOUT') return { kind: 'timeout', text: RULES.find(r => r[0] === 'timeout')[2], action: 'retry', raw };
+  if (err?.code === 'API' && API_ERR[err.kind]) return { kind: err.kind, text: API_ERR[err.kind][0], action: API_ERR[err.kind][1], raw: raw.slice(0, 400) };
   for (const [kind, re, text, action] of RULES) if (re.test(raw)) return { kind, text, action, raw: raw.slice(0, 400) };
   return { kind: 'other', text: '發生錯誤：' + raw.slice(0, 200), action: 'retry', raw: raw.slice(0, 400) };
 }

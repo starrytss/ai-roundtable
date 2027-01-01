@@ -1,5 +1,6 @@
 // 輸入區：選 AI、模式、主持人，送出前一定看得到「會傳給誰、預計幾次呼叫」
-import { $, S, api, esc, ai, av, col, toast, savePref, badge, P } from './core.js';
+import { $, $$, S, api, esc, ai, av, col, toast, savePref, badge, P, ico, viaOf } from './core.js';
+import { MODES } from './chat.js';
 import { imageChips, clearImages, imageLabel } from './phase4.js';
 import { teamChip, teamRoles, openTeam, clearTeam } from './team.js';
 
@@ -27,7 +28,7 @@ export function renderComposer() {
   if (!p.ids) p.ids = ks.filter(k => ai(k).mode === 'auto' && !ai(k).needsAck);
   p.ids = p.ids.filter(k => ks.includes(k));
   $('#ais').innerHTML = ks.map(k => {
-    const a = ai(k), tag = a.mode !== 'auto' ? '<small>手動</small>' : a.needsAck ? '<small style="color:var(--danger)">需確認</small>' : '';
+    const a = ai(k), via = viaOf(a), tag = via === 'manual' ? '<small>手動</small>' : via === 'api' ? '<small>API</small>' : a.needsAck ? '<small class="need">需確認</small>' : '';
     return `<button class="aichip" style="--c:${col(k)}" data-ai="${k}" aria-pressed="${p.ids.includes(k)}">${av(k)}${esc(a.name)}${tag}</button>`;
   }).join(' ');
   const inside = ks.filter(k => p.ids.includes(k)), outside = ks.filter(k => !p.ids.includes(k));
@@ -37,12 +38,32 @@ export function renderComposer() {
   $('#mod').value = p.mod;
   $('#mode').value = p.mode || 'discuss'; $('#rounds').value = p.rounds || '2';
   const relay = $('#mode').value === 'relay', solo = !relay && p.ids.length < 2;
-  $('#rounds').disabled = $('#mod').disabled = solo || relay; $('#mode').disabled = solo && !relay;
-  $('#rounds').hidden = $('#mod').hidden = $('#mod').previousElementSibling.hidden = relay;
+  $('#roundrow').hidden = $('#modrow').hidden = solo || relay;
   $('#pause').checked = !!p.pause; $('#pausewrap').hidden = solo || relay; $('#relaybtn').hidden = !relay; $('#teambtn').hidden = relay;
-  $('#outtpl').innerHTML = '<option value="">成果：不指定</option>' + (S.D.outputTemplates || []).map(t => `<option value="${t.key}">成果：${esc(t.name)}</option>`).join('');
+  $('#outtpl').innerHTML = '<option value="">不指定</option>' + (S.D.outputTemplates || []).map(t => `<option value="${t.key}">${esc(t.name)}</option>`).join('');
   $('#outtpl').value = p.outputTemplate || '';
+  renderOptions(solo, relay);
+  // 歡迎畫面的圓桌：座位跟著這裡的選擇亮起
+  $$('[data-seat]').forEach(b => b.setAttribute('aria-pressed', p.ids.includes(b.dataset.seat)));
+  const n = $('#seatcount'); if (n) n.textContent = `${p.ids.length} 位上桌`;
   renderExtras(); refreshCheck();
+}
+
+// 討論設定：收在一顆按鈕裡，按鈕上直接寫出目前的設定
+function renderOptions(solo, relay) {
+  const mode = $('#mode').value, p = S.pref, chat = solo && !relay;
+  $('#modecards').innerHTML = Object.entries(MODES).map(([k, m]) => `<button class="mc" data-setmode="${k}" aria-pressed="${!chat && k === mode}" ${chat && k !== 'relay' ? 'disabled' : ''}>${ico(k)}<b>${m.name}</b><small>${m.d}</small></button>`).join('')
+    + (chat ? '<p class="small">現在只選了一個 AI，會直接聊天。再選一位就能討論。</p>' : '');
+  $('#roundseg').innerHTML = [...$('#rounds').options].map(o => `<button data-setrounds="${o.value}" aria-pressed="${o.value === $('#rounds').value}">${o.value} 輪</button>`).join('');
+  const out = (S.D.outputTemplates || []).find(t => t.key === p.outputTemplate);
+  const bits = chat ? [] : relay ? [`<span>${(p.stages || []).length} 棒</span>`] : [`<span>${$('#rounds').value} 輪</span>`, `<span>主持：${esc(ai(p.mod).name)}</span>`, p.pause ? '<span>每輪後暫停</span>' : ''];
+  if (out) bits.push(`<span>${esc(out.name)}</span>`);
+  $('#optbtn').innerHTML = `${ico(chat ? 'quote' : mode)}<b>${chat ? '單獨聊天' : MODES[mode].name}</b>${bits.join('')}${ico('down')}`;
+}
+export function toggleAI(k) {
+  const p = S.pref; p.ids = p.ids.includes(k) ? p.ids.filter(x => x !== k) : [...p.ids, k];
+  if (!p.ids.includes(p.mod) && !p.modOutside) p.mod = p.ids[0];
+  savePref(); renderComposer(); renderHL();
 }
 
 // 輸入框上方的附加項目：引用的內容、任務簡報
@@ -51,13 +72,13 @@ export function renderExtras() {
   if (p.quote) chips.push(`<span class="skchip url" title="${esc(p.quote.text)}"><span class="ic">❝</span><b>引用 ${esc(ai(p.quote.ai).name)}${p.quote.round ? ` 第 ${p.quote.round} 輪` : ''}</b><small>${esc(p.quote.text.slice(0, 40))}${p.quote.text.length > 40 ? '…' : ''}</small><button data-rmquote title="移除引用">✕</button></span>`);
   if ($('#mode').value === 'relay') {
     const st = p.stages || [];
-    chips.push(`<span class="skchip"><b>🏃 分工接力</b><small>${st.length ? st.map((x, i) => `${i + 1}. ${esc(x.role)}（${esc(ai(x.ai).name)}）`).join(' → ') : '還沒設定棒次'}${p.review !== false ? '　·　每棒驗收' : ''}</small><button data-editrelay title="編輯">✎</button></span>`);
+    chips.push(`<span class="skchip">${ico('relay')}<b>分工接力</b><small>${st.length ? st.map((x, i) => `${i + 1}. ${esc(x.role)}（${esc(ai(x.ai).name)}）`).join(' → ') : '還沒設定棒次'}${p.review !== false ? '　·　每棒驗收' : ''}</small><button data-editrelay title="編輯">✎</button></span>`);
   }
   const mats = (P() || {}).materials || [], chosen = p.materials ? mats.filter(m => p.materials.includes(m.id)) : mats.filter(m => m.auto !== false);
-  if (chosen.length) chips.push(`<span class="skchip"><b>📎 共用資料 ${chosen.length} 份</b><small>${chosen.map(m => esc(m.title)).slice(0, 3).join('、')}${chosen.length > 3 ? '…' : ''}${p.materials ? '（這次自選）' : ''}</small><button data-editmat title="選擇">✎</button></span>`);
+  if (chosen.length) chips.push(`<span class="skchip">${ico('clip')}<b>共用資料 ${chosen.length} 份</b><small>${chosen.map(m => esc(m.title)).slice(0, 3).join('、')}${chosen.length > 3 ? '…' : ''}${p.materials ? '（這次自選）' : ''}</small><button data-editmat title="選擇">✎</button></span>`);
   if (p.brief) {
     const F = S.D.briefFields || [], filled = F.filter(([k]) => String(p.brief.fields[k] || '').trim()).length, miss = F.filter(([k]) => !String(p.brief.fields[k] || '').trim() && (p.brief.ask || []).includes(k));
-    chips.push(`<span class="skchip"><b>📋 ${esc(p.brief.template || '任務簡報')}</b><small>已填 ${filled} 項${miss.length ? `　·　缺：${miss.map(([, l]) => esc(l)).join('、')}` : ''}</small><button data-editbrief title="編輯">✎</button><button data-rmbrief title="移除簡報">✕</button></span>`);
+    chips.push(`<span class="skchip">${ico('brief')}<b>${esc(p.brief.template || '任務簡報')}</b><small>已填 ${filled} 項${miss.length ? `　·　缺：${miss.map(([, l]) => esc(l)).join('、')}` : ''}</small><button data-editbrief title="編輯">✎</button><button data-rmbrief title="移除簡報">✕</button></span>`);
   }
   $('#extras').innerHTML = chips.join('');
 }
@@ -72,34 +93,35 @@ async function doCheck() {
   const pv = await api('/api/preview', r); if (seq !== pvSeq) return;
   if (pv.error) { box.innerHTML = `<span class="warn">${esc(pv.error)}</span>`; lastPreview = null; return; }
   lastPreview = pv;
-  const people = pv.recipients.map(x => `<span class="rcp">${av(x.ai)}<b>${esc(x.name)}</b>${x.outside ? '<span class="mtag">只主持</span>' : ''}${x.role ? `<span class="mtag" title="${esc(x.role)}">職務：${esc(x.role.length > 14 ? x.role.slice(0, 14) + '…' : x.role)}</span>` : ''}${badge(x.guarantee)}${x.image ? `<span class="mtag" style="${['none', 'unknown'].includes(x.image) ? 'color:var(--danger)' : ''}">🖼 ${imageLabel(x.image)}</span>` : ''}</span>`).join('');
+  const people = pv.recipients.map(x => `<span class="rcp">${av(x.ai)}<b>${esc(x.name)}</b>${x.outside ? '<span class="mtag">只主持</span>' : ''}${x.role ? `<span class="mtag" title="${esc(x.role)}">職務：${esc(x.role.length > 14 ? x.role.slice(0, 14) + '…' : x.role)}</span>` : ''}${x.via === 'cli' && x.guarantee?.level !== 'enforced' ? badge(x.guarantee) : ''}${x.image ? `<span class="mtag ${['none', 'unknown'].includes(x.image) ? 'bad' : ''}">圖片：${imageLabel(x.image)}</span>` : ''}</span>`).join('');
   const e = pv.estimate, men = mentioned();
-  let h = `<span>${men.length ? '只傳給（@點名）：' : '傳送給：'}</span>${people}<span>· 預計 <b>${e.total}</b> 次 CLI 呼叫${e.manual ? `（其中手動貼上 ${e.manual} 次）` : ''}</span>`
-    + `<span class="lnk" data-preview>查看傳送內容</span>`;
-  h += `<span class="mtag">${usageText(pv.recipients.filter(x => x.mode === 'auto').map(x => x.ai))}</span>`;
+  let h = `<span>${men.length ? '只傳給（@點名）：' : '傳送給：'}</span>${people}<span class="cnt">預計 <b>${e.total}</b> 次呼叫</span>${e.manual ? `<span>手動貼上 ${e.manual} 次</span>` : ''}${e.api ? `<span class="pay">API ${e.api} 次，依用量計費</span>` : ''}`
+    + `<button class="lnk" data-preview>查看傳送內容</button>`;
+  const use = usageText(pv.recipients.filter(x => x.via === 'cli').map(x => x.ai)); if (use) h += `<span class="mtag">${use}</span>`;
   if (pv.redact) h += '<span class="mtag">送出前遮蔽敏感資訊：開啟</span>';
   if (pv.recipients.some(x => x.argvPrompt)) h += '<span class="warn">注意：有 AI 只能把提示放在命令列參數，電腦上的其他程式可能看得到。</span>';
   if (pv.problem) {
     h += `<span class="warn">${esc(pv.problem.text)}`;
     if (pv.problem.code === 'moderator') h += `<br><button class="btn" data-fixmod="in">改由已勾選的 AI 主持</button><button class="btn" data-fixmod="out">我了解，仍讓 ${esc(ai(pv.moderator).name)} 主持</button>`;
+    if (pv.problem.code === 'nokey') h += `<br><button class="btn" data-openai>到 AI 設定貼上金鑰</button>`;
     if (pv.problem.code === 'ack') h += `<br><button class="btn" data-openai>到 AI 設定閱讀並確認</button>`;
     h += '</span>';
   } else if (pv.modOutside) h += `<span class="warn">${esc(ai(pv.moderator).name)} 沒有參與討論，但會收到問題與最後一輪的回答來整理結論。<button class="btn" data-fixmod="in">改由已勾選的 AI 主持</button></span>`;
   box.innerHTML = h;
 }
 
-// 用量：只顯示 CLI 自己回報的資訊（目前只有 Claude Code 會回報 5 小時用量比例），其他標示未知
+// 用量：只顯示官方程式自己回報的資訊（目前只有 Claude Code 會回報 5 小時用量比例）；沒有回報的不列出來
 export function usageText(ids) {
   const u = S.D.settings.usage || {};
-  return ids.map(id => {
+  return ids.flatMap(id => {
     const r = u[id]?.rateLimit, w = r?.unifiedWindows?.[r.rateLimitType] || r;
-    if (w && typeof w.utilization === 'number') return `${esc(ai(id).name)} 用量約 ${Math.round(w.utilization * 100)}%（CLI 回報，${new Date(u[id].at).toLocaleTimeString().slice(0, 5)}）`;
-    return `${esc(ai(id).name)} 用量：未知`;
+    if (w && typeof w.utilization === 'number') return `${esc(ai(id).name)} 用量約 ${Math.round(w.utilization * 100)}%（官方程式回報，${new Date(u[id].at).toLocaleTimeString().slice(0, 5)}）`;
+    return [];
   }).join('　');
 }
 
 export function bindComposer({ onSend, onPreview, openAI, openBrief, openRelay, openMaterials }) {
-  $('#pause').onchange = e => { S.pref.pause = e.target.checked; savePref(); };
+  $('#pause').onchange = e => { S.pref.pause = e.target.checked; savePref(); renderComposer(); };
   $('#briefbtn').onclick = openBrief;
   $('#extras').onclick = e => {
     if (e.target.closest('[data-rmimg]')) return clearImages(true);
@@ -111,20 +133,28 @@ export function bindComposer({ onSend, onPreview, openAI, openBrief, openRelay, 
     if (e.target.closest('[data-editteam]')) return openTeam();
     if (e.target.closest('[data-rmteam]')) return clearTeam();
   };
-  $('#outtpl').onchange = e => { S.pref.outputTemplate = e.target.value; savePref(); refreshCheck(); };
+  $('#outtpl').onchange = e => { S.pref.outputTemplate = e.target.value; savePref(); renderComposer(); };
   $('#relaybtn').onclick = () => openRelay();
   $('#matbtn').onclick = () => openMaterials();
   $('#teambtn').onclick = () => openTeam();
   $('#ais').onclick = e => {
     const b = e.target.closest('[data-ai]'); if (!b) return;
-    const k = b.dataset.ai, p = S.pref;
-    p.ids = p.ids.includes(k) ? p.ids.filter(x => x !== k) : [...p.ids, k];
-    if (!p.ids.includes(p.mod) && !p.modOutside) p.mod = p.ids[0];
-    savePref(); renderComposer(); renderHL();
+    toggleAI(b.dataset.ai);
+  };
+  // 討論設定的浮動面板：點外面或按 Esc 關閉
+  const pop = $('#optpop'), show = on => { pop.style.maxHeight = Math.max(240, pop.parentElement.getBoundingClientRect().top - 20) + 'px'; pop.hidden = !on; $('#optbtn').setAttribute('aria-expanded', on); };
+  $('#optbtn').onclick = () => show(pop.hidden);
+  document.addEventListener('pointerdown', e => { if (!pop.hidden && !e.target.closest('#optpop, #optbtn')) show(false); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !pop.hidden) { show(false); $('#optbtn').focus(); } });
+  const pick = (sel, v, attr) => { $(sel).value = v; $(sel).dispatchEvent(new Event('change')); $(`[${attr}="${v}"]`)?.focus(); };
+  pop.onclick = e => {
+    const m = e.target.closest('[data-setmode]'), r = e.target.closest('[data-setrounds]');
+    if (m) { pick('#mode', m.dataset.setmode, 'data-setmode'); if (m.dataset.setmode === 'relay') show(false); }
+    if (r) pick('#rounds', r.dataset.setrounds, 'data-setrounds');
   };
   $('#mode').onchange = e => { S.pref.mode = e.target.value; savePref(); renderComposer(); if (e.target.value === 'relay' && !(S.pref.stages || []).length) openRelay(); };
-  $('#rounds').onchange = e => { S.pref.rounds = e.target.value; savePref(); refreshCheck(); };
-  $('#mod').onchange = e => { S.pref.mod = e.target.value; S.pref.modOutside = !S.pref.ids.includes(e.target.value); savePref(); renderExtras(); refreshCheck(); };
+  $('#rounds').onchange = e => { S.pref.rounds = e.target.value; savePref(); renderComposer(); };
+  $('#mod').onchange = e => { S.pref.mod = e.target.value; S.pref.modOutside = !S.pref.ids.includes(e.target.value); savePref(); renderComposer(); };
   $('#check').onclick = e => {
     if (e.target.closest('[data-preview]')) return onPreview();
     if (e.target.closest('[data-openai]')) return openAI();
@@ -182,7 +212,7 @@ export function renderHL() {
   $('#skchips').innerHTML = [...found].map(([n, own]) => {
     const owners = own.map(x => x.ai), use = sel.filter(i => owners.includes(i)), relay = sel.filter(i => !owners.includes(i));
     const note = [use.length ? `${use.map(i => esc(ai(i).name)).join('、')} 直接使用` : '', relay.length ? (relayOn ? `會轉述技能內容給 ${relay.map(i => esc(ai(i).name)).join('、')}` : `技能轉述未開啟，${relay.map(i => esc(ai(i).name)).join('、')} 不會收到技能內容`) : ''].filter(Boolean).join('　·　');
-    return `<span class="skchip" title="${esc(own[0].desc)}">${av(own[0].ai)}<b>⚡ $${esc(n)}</b><small>${note || '已讀入'}</small><button data-rmsk="${esc(n)}" title="移除">✕</button></span>`;
+    return `<span class="skchip" title="${esc(own[0].desc)}">${av(own[0].ai)}<b>$${esc(n)}</b><small>${note || '已讀入'}</small><button data-rmsk="${esc(n)}" title="移除">✕</button></span>`;
   }).join('') + [...bad].map(n => `<span class="skchip bad"><b>$${esc(n)}</b><small>找不到這個技能</small></span>`).join('')
     + [...urls].map(u => `<span class="skchip url" title="${esc(u)}"><span class="ic">↗</span><b>${esc(host(u))}</b><small>可上網的 AI 會讀取這個網頁</small><button data-rmurl="${esc(u)}" title="移除">✕</button></span>`).join('');
 }

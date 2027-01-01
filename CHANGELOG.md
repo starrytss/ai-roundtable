@@ -4,6 +4,31 @@ Every installer is attached to [GitHub Releases](https://github.com/starrytss/ai
 
 v1.0 to v1.4 were developed inside the samtss-lab repository. The full commit history moved here, but the commit IDs changed, so `BUILD.json` in those installers records the original samtss-lab commit. From v1.5.0 on, building the tagged commit with `npm run build` produces a byte-identical zip.
 
+## v1.8.0 (2027-01-01)
+
+Source: tag `v1.8.0`. The SHA-256 is in `SHA256SUMS.txt` on the release page.
+
+New interface
+- The start screen is a round table: tap a seat to invite an AI or let it sit out. The five discussion styles are listed with what they do and an example
+- Discussion style, rounds, moderator, output format and "pause after each round" are in one settings panel, and the button always shows the current choice
+- A progress line shows which round or relay step is running. After the conclusion, the three most useful actions stay visible and the rest are under "More"
+- AI settings fold up into one row per AI that shows how it connects and what it can reach. Chats are grouped by date. Emoji are replaced by line icons, and light, dark and phone widths were reworked
+
+Connect by API (optional)
+- Each AI can use its official program with your subscription (default), your own API key, or manual paste. Official programs and APIs can sit at the same table
+- Supported: OpenAI, Anthropic, Google Gemini, xAI and Meta. A key is checked for free before it is saved, encrypted with your Windows account in its own file, and never put in backups, exports or logs; the window only ever gets its last four characters
+- An AI on an API has no tool that can reach your computer. Web search is on by default and can be turned off
+- The line above "Send" says how many calls are billed by usage
+- For Claude by API, a request declined by a safety rule can be answered by Anthropic's fallback model
+
+Your subscription stays your subscription
+- API key variables on the computer, such as `ANTHROPIC_API_KEY`, `CODEX_API_KEY` or `META_API_KEY`, made the official programs bill by usage without saying so. They are now left out unless you turn them on in the AI's advanced settings
+- The connection check shows whether each official program is signed in with a subscription or an API account
+
+Fixes
+- When Codex lost its connection for a moment and recovered, its finished answer was thrown away and shown as a failure
+- Choosing to delete conversations in the uninstaller now also removes the images attached to them, and saved API keys
+
 ## v1.7.0 (2026-12-31)
 
 Source: tag `v1.7.0`. The SHA-256 is in `SHA256SUMS.txt` on the release page.

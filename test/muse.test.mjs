@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { PROVIDERS, invocation, guarantee, needsAck, capabilities, shimTarget, defaultPlaces } = require('../app/lib/providers.js');
+const { PROVIDERS, invocation, guarantee, needsAck, capabilities, shimTarget, defaultPlaces, childEnv } = require('../app/lib/providers.js');
 const { createParser } = require('../app/lib/parsers.js');
 const { run, sweepTemp } = require('../app/lib/runner.js');
 const { classify } = require('../app/lib/errors.js');
@@ -41,9 +41,10 @@ test('Muse: each level only opens what it says, and only running commands needs 
   assert.equal(im[im.indexOf('--image') + 1], 'C:\\a b\\x.png'); assert.equal(im[im.indexOf('--model') + 1], 'muse-spark-1.3');
 });
 
-test('Muse: a META_API_KEY on this computer is pointed out because it is billed by usage', () => {
-  const old = process.env.META_API_KEY; process.env.META_API_KEY = 'test-only';
-  try { assert.ok(guarantee({ provider: 'muse', level: 'text' }).notes.some(n => /META_API_KEY/.test(n))); } finally { if (old === undefined) delete process.env.META_API_KEY; else process.env.META_API_KEY = old; }
+test('Muse: a META_API_KEY on this computer is not passed on, so the signed-in plan is used', () => {
+  const env = { PATH: 'x', META_API_KEY: 'test-only' };
+  assert.equal(childEnv({ provider: 'muse' }, {}, env).META_API_KEY, undefined);
+  assert.equal(childEnv({ provider: 'muse', useEnvKey: true }, {}, env).META_API_KEY, 'test-only');
 });
 
 test('Muse: the prompt travels in a private temporary file that is gone after success, failure, timeout, abort and a missing program', async () => {

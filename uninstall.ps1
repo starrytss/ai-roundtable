@@ -32,8 +32,9 @@ Write-Host (T "Removed the app and shortcuts ($App)." "已移除程式與捷徑�
 # 2. 對話紀錄、設定與備份（加密保存）
 Write-Host ''
 Write-Host (T "Conversations, settings and backups are in: $data" "對話紀錄、設定與備份在：$data")
-if (Ask (T 'Delete conversations, settings and all backups? (This cannot be undone)' '要刪除對話紀錄、設定與所有備份嗎？（刪除後無法復原）')) {
-  foreach ($n in 'data.enc','data.json','key.dpapi','instance.lock') { $f = Join-Path $data $n; if (Test-Path $f) { Remove-Item $f -Force } }
+if (Ask (T 'Delete conversations, settings, saved API keys and all backups? (This cannot be undone)' '要刪除對話紀錄、設定、已保存的 API 金鑰與所有備份嗎？（刪除後無法復原）')) {
+  foreach ($n in 'data.enc','data.json','api-keys.enc','api-keys.enc.tmp','key.dpapi','instance.lock') { $f = Join-Path $data $n; if (Test-Path $f) { Remove-Item $f -Force } }
+  Remove-Item (Join-Path $data 'attachments') -Recurse -Force -ErrorAction SilentlyContinue   # 對話裡附的圖片
   Remove-Item (Join-Path $data 'backups') -Recurse -Force -ErrorAction SilentlyContinue
   Get-ChildItem $data -Filter '*.corrupt-*' -ErrorAction SilentlyContinue | Remove-Item -Force
   Get-ChildItem $data -Filter 'v1-data-*.json' -ErrorAction SilentlyContinue | Remove-Item -Force

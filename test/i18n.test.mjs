@@ -114,7 +114,7 @@ test('the interface dictionary keeps placeholders consistent and translates whol
   useLanguage('en');
   assert.equal(tr('送出（Ctrl+Enter）'), 'Send (Ctrl+Enter)');
   assert.equal(tr('Claude 第 2 輪失敗：還沒登入，或登入已過期。'), 'Claude failed in round 2: Not signed in, or the sign-in expired.');
-  assert.equal(tr('ChatGPT 用量：未知　Claude 用量：未知'), 'ChatGPT usage: unknown　Claude usage: unknown');
+  assert.equal(tr('未安裝　測試通過'), 'Not installed　Test passed');
   // 每家 AI 的權限說明、圖片與模型說明、保存紀錄、錯誤說明都要有英文
   const { PROVIDERS, LEVELS } = require('../app/lib/providers.js');
   for (const [k, P] of Object.entries(PROVIDERS)) {

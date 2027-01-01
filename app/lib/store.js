@@ -2,6 +2,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const cs = require('./crypto-store');
 const { computeStatus } = require('./status');
+const { openKeys } = require('./keys');
 
 const SCHEMA = 2, KEEP_BACKUPS = 20, DAY = 86400000;
 const uid = () => Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -162,8 +163,9 @@ function openStore(paths, { protector = cs.dpapiProtector(), now = () => Date.no
   const last = listBackups()[0];
   if (!last || now() - last.at > DAY) backup('daily');
 
+  const keys = openKeys(paths, protector);
   return {
-    get db() { return db; }, state, paths, save, backup, listBackups,
+    get db() { return db; }, state, keys, paths, save, backup, listBackups,
     restore(name) { const data = readBackup(name); backup('before-restore'); db = migrate(data).db; save(); return db; },
     setEncryption(on) {
       db.settings.privacy.encryption = on ? 'on' : 'off';

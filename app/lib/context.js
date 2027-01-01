@@ -2,7 +2,7 @@
 // 提示的語言跟著送出時的介面語言（turn.lang）：中文用下面的 ZH，英文用 prompts-en.js，兩邊的鍵一一對應
 const { mask } = require('./redact');
 const { relayFor, skillBody } = require('./skills');
-const { LEVEL_LABEL } = require('./providers');
+const { LEVEL_LABEL, levelOf } = require('./providers');
 const { lastRound } = require('./status');
 const { OUTPUT_TEMPLATES: OUTPUT_SPEC } = require('./outputs');
 const EN = require('./prompts-en');
@@ -10,7 +10,8 @@ const EN = require('./prompts-en');
 // 這位 AI 怎麼看圖：direct 直接附圖、tool 用自己的讀檔工具、manual 由使用者上傳、none 看不到
 function imageMode(ai) {
   if (ai.mode === 'manual') return 'manual';
-  const P = require('./providers').PROVIDERS[ai.provider];
+  const providers = require('./providers'), P = providers.PROVIDERS[ai.provider];
+  if (providers.isApi(ai)) return 'direct';
   return !P || P.untested || ai.provider === 'custom' ? 'none' : P.image || 'none';
 }
 
@@ -210,7 +211,7 @@ function buildPayload({ project, chat, turn, ai, aiId, names = {}, round, kind =
   if (team && kind === 'summary') task += T.teamSum(turn.ids.filter(id => team[id]).map(id => `- ${name(id)}${T.colon}${team[id]}`).join('\n'));
   if (team && kind === 'answer' && round > 1 && team[aiId]) task += T.teamRn;
   if (tpl && isFinal) task += T.outputFormat(tpl.name, tpl.spec);
-  const head = rules(ai, kind === 'analysis' ? 'text' : (ai.level || 'web'), team && kind === 'answer' ? team[aiId] || '' : '', !!team && kind !== 'answer', T);
+  const head = rules(ai, kind === 'analysis' ? 'text' : levelOf(ai), team && kind === 'answer' ? team[aiId] || '' : '', !!team && kind !== 'answer', T);
   const question = T.question(turn.q) + briefText(turn.brief, T) + (imgNote ? T.imgHead + imgNote : '') + (notes ? T.notesHead + notes : '');
   const tail = (kind === 'answer' ? T.tailRound(round) : kind === 'stage' ? T.tailStage(round, (turn.stages || []).length) : '') + task + (kind === 'analysis' ? '' : T.replyLang);   // 回答語言跟著使用者提問的語言，放在最後最不容易被忽略
 

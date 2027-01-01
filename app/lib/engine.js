@@ -3,7 +3,7 @@ const { uid } = require('./store');
 const { computeStatus, live, lastRound } = require('./status');
 const { buildPayload, readSources, BRIEF_FIELDS, imageMode } = require('./context');
 const providers = require('./providers');
-const { run } = require('./runner');
+const { call } = require('./runner');
 const { classify } = require('./errors');
 const { workdirFor, resolveInside } = require('./workspace');
 const { OUTPUT_TEMPLATES } = require('./outputs');
@@ -23,7 +23,13 @@ function novelty(text, prev) {
   return Math.round((1 - best) * 100) / 100;
 }
 
-function createEngine({ store, skills = () => [], runCli = run, onChange = () => {}, onIdle = () => {} }) {
+// 對話標題：取問題第一行；中文約 24 字，英文約 48 個字元並且不切斷單字
+function shortTitle(q) {
+  const t = String(q).trim().split(/\r?\n/)[0]; let w = 0, n = 0;
+  for (const ch of t) { w += ch.charCodeAt(0) > 0x2e7f ? 2 : 1; if (w > 48) break; n += ch.length; }
+  return n >= t.length ? t : (/[\w,.'’]/.test(t[n] || '') && /\s/.test(t.slice(0, n)) ? t.slice(0, n).replace(/\s+\S*$/, '') : t.slice(0, n)).replace(/[,，、\s]+$/, '') + '…';
+}
+function createEngine({ store, skills = () => [], runCli = call, onChange = () => {}, onIdle = () => {} }) {
   const db = () => store.db, S = () => store.db.settings;
   let active = null;   // { pid, cid, turnId, ac, manual: Map(stepId → {resolve, prompt, ai}), busy: Map(stepId → {since, ai, round, kind, events}) }
 
@@ -32,6 +38,7 @@ function createEngine({ store, skills = () => [], runCli = run, onChange = () =>
     const t = c && (turnId ? c.turns.find(x => x.id === turnId) : c.turns[c.turns.length - 1]);
     return { p, c, t };
   };
+  const keyOf = a => (store.keys ? store.keys.get(a.provider) : '');
   const names = () => Object.fromEntries(Object.entries(S().ais).map(([k, v]) => [k, v.name]));
 
   // 重開後：跑到一半的步驟可能已經送出，標為「中斷」，要使用者確認才會重送
@@ -73,19 +80,20 @@ function createEngine({ store, skills = () => [], runCli = run, onChange = () =>
   function recipients(n) {
     const list = n.ids.map(id => ({ ai: id, roles: n.relay ? ['stage'] : ['participant'], stages: n.relay ? n.stages.map((x, i) => ({ ...x, n: i + 1 })).filter(x => x.ai === id).map(x => `第 ${x.n} 棒：${x.role}`) : undefined }));
     if (!n.solo && !n.relay) { const m = list.find(x => x.ai === n.mod); if (m) m.roles.push('moderator'); else list.push({ ai: n.mod, roles: ['moderator'], outside: true }); }
-    return list.map(r => { const a = S().ais[r.ai]; return { ...r, role: n.roles?.[r.ai] || undefined, name: a.name, mode: a.mode, level: a.level, guarantee: a.mode === 'manual' ? { level: 'manual', notes: ['手動貼上：由你自己複製到它的網站'] } : providers.guarantee(a), needsAck: providers.needsAck(a) }; });
+    return list.map(r => { const a = S().ais[r.ai]; return { ...r, role: n.roles?.[r.ai] || undefined, name: a.name, mode: a.mode, via: providers.isApi(a) ? 'api' : a.mode === 'manual' ? 'manual' : 'cli', level: providers.levelOf(a), needsKey: providers.isApi(a) && !keyOf(a), guarantee: a.mode === 'manual' ? { level: 'manual', notes: ['手動貼上：由你自己複製到它的網站'] } : providers.guarantee(a), needsAck: providers.needsAck(a) }; });
   }
   function estimate(n, extraRounds = 0) {
-    const auto = id => S().ais[id].mode === 'auto';
-    if (n.relay) { const a = n.stages.filter(x => auto(x.ai)).length; return { total: n.stages.length, auto: a, manual: n.stages.length - a, max: S().limits.maxCalls, note: 'CLI 呼叫次數，不含退回修改；不等於模型推論次數或費用' }; }
+    const auto = id => S().ais[id].mode === 'auto', viaApi = id => providers.isApi(S().ais[id]);
+    if (n.relay) { const a = n.stages.filter(x => auto(x.ai)).length; return { total: n.stages.length, auto: a, api: n.stages.filter(x => viaApi(x.ai)).length, manual: n.stages.length - a, max: S().limits.maxCalls, note: '自動呼叫次數，不含退回修改；不等於模型推論次數或費用' }; }
     const answers = n.ids.length * (n.rounds + extraRounds), sum = n.solo ? 0 : 1;
     const autoCalls = n.ids.filter(auto).length * (n.rounds + extraRounds) + (sum && auto(n.mod) ? 1 : 0);
-    return { total: answers + sum, auto: autoCalls, manual: answers + sum - autoCalls, max: S().limits.maxCalls,
-      note: 'CLI 呼叫次數，不等於模型推論次數或費用；AI 使用工具時一次呼叫內可能有多個步驟' };
+    return { total: answers + sum, auto: autoCalls, api: n.ids.filter(viaApi).length * (n.rounds + extraRounds) + (sum && viaApi(n.mod) ? 1 : 0), manual: answers + sum - autoCalls, max: S().limits.maxCalls,
+      note: '自動呼叫次數，不等於模型推論次數或費用；AI 使用工具時一次呼叫內可能有多個步驟' };
   }
   function check(n, est) {
     if (n.modOutside && !n.allowOutside) throw err('moderator', `主持人 ${S().ais[n.mod].name} 沒有被勾選為參與者。它仍會收到問題與最後一輪的回答；請改選已勾選的 AI 當主持人，或明確勾選「讓未參與的 AI 主持」。`, { ai: n.mod });
     for (const r of recipients(n)) if (r.needsAck) throw err('ack', `${r.name} 目前的設定無法由本程式限制權限（可能讀寫電腦上的檔案）。請先到「AI 設定」閱讀說明並確認，或改成手動貼上。`, { ai: r.ai });
+    for (const r of recipients(n)) if (r.needsKey) throw err('nokey', `${r.name} 設定成用 API 連接，但還沒有金鑰。請到「AI 設定」貼上金鑰，或改用官方程式。`, { ai: r.ai });
     if (est.auto > S().limits.maxCalls) throw err('limit', `這次預計 ${est.auto} 次自動呼叫，超過上限 ${S().limits.maxCalls} 次。請減少 AI 或輪數，或在設定提高上限。`);
   }
 
@@ -101,7 +109,7 @@ function createEngine({ store, skills = () => [], runCli = run, onChange = () =>
       const answer = r.roles.includes('stage') ? buildPayload({ ...base, kind: 'stage', round: n.stages.findIndex(x => x.ai === r.ai) + 1 })
         : r.roles.includes('participant') ? buildPayload({ ...base, round: 1 }) : null;
       const summary = r.roles.includes('moderator') ? buildPayload({ ...base, kind: 'summary' }) : null;
-      const inv = ai.mode === 'auto' ? providers.invocation(ai, { workdir: '.' }) : null;
+      const inv = ai.mode === 'auto' ? providers.invocation(ai, { workdir: '.', key: keyOf(ai) }) : null;
       return { ...r, answer, summary, argvPrompt: !!inv?.argvPrompt, missing: inv?.missing || null, image: turn.images.length ? imageMode(ai) : null };
     });
     let problem = null; try { check(n, est); } catch (e) { problem = { code: e.code, text: e.message, ai: e.ai }; }
@@ -128,8 +136,10 @@ function createEngine({ store, skills = () => [], runCli = run, onChange = () =>
       } else {
         const imgs = step.kind === 'analysis' ? [] : (t.images || []).map(x => ({ path: x.path, mime: x.mime }));
         if (imgs.length && imageMode(ai) === 'tool') copyImages(ctx);   // 只有需要用工具看圖的 AI 參與時，才把圖片放進工作資料夾
-        const inv = providers.invocation(step.kind === 'analysis' ? { ...ai, level: 'text' } : ai, { workdir: ctx.workdir, reduceTraffic: S().privacy.reduceTraffic, images: imgs });   // 查核整理只看文字，不開工具
+        const inv = providers.invocation(step.kind === 'analysis' ? { ...ai, level: 'text' } : ai, { workdir: ctx.workdir, reduceTraffic: S().privacy.reduceTraffic, images: imgs, key: keyOf(ai), lang: t.lang });   // 查核整理只看文字，不開工具
         if (inv.missing) throw err('missing', `找不到程式 ${inv.missing}`);
+        if (inv.missingKey) throw Object.assign(new Error('沒有金鑰'), { code: 'API', kind: 'apikey' });
+        step.via = inv.api ? 'api' : 'cli';
         const r = await runCli(inv, payload.prompt, { cwd: ctx.workdir, timeoutMs: S().limits.timeoutMin * 60000, signal: active.ac.signal,
           onEvent: ev => { if (ev.type === 'tool' && ev.kind) { busy.events.push(ev); if (busy.events.length > 60) busy.events.shift(); } busy.last = ev; onChange(); } });
         text = r.text; step.usage = r.usage || null; step.events = r.events.filter(e => e.type === 'tool').slice(0, 60);
@@ -223,7 +233,7 @@ function createEngine({ store, skills = () => [], runCli = run, onChange = () =>
     if (n.relay) n.stages.forEach((x, i) => t.steps.push({ id: uid(), kind: 'stage', round: i + 1, ai: x.ai, status: 'pending', attempts: 0 }));
     else for (let r = 1; r <= n.rounds; r++) for (const id of n.ids) t.steps.push({ id: uid(), kind: 'answer', round: r, ai: id, status: 'pending', attempts: 0 });
     if (!n.solo && !n.relay) t.steps.push({ id: uid(), kind: 'summary', round: null, ai: n.mod, status: 'pending', attempts: 0 });
-    if (!c.turns.length) c.title = n.q.slice(0, 24);
+    if (!c.turns.length) c.title = shortTitle(n.q);
     c.turns.push(t);
     return launch({ p, c, t });
   }

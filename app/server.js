@@ -7,6 +7,8 @@ const { createEngine } = require('./lib/engine');
 const { scanSkills } = require('./lib/skills');
 const providers = require('./lib/providers');
 const diagnose = require('./lib/diagnose');
+const { APIS, listModels, cleanKey } = require('./lib/api');
+const { classify } = require('./lib/errors');
 const { sweepTemp } = require('./lib/runner');
 const sec = require('./lib/security');
 const { workdirFor, resolveInside, listFiles } = require('./lib/workspace');
@@ -49,7 +51,7 @@ const defaultBriefs = lang => lang === 'en' ? EN.briefs() : [
   { name: '供應商比較', fields: { goal: '', audience: '', budget: '', timeline: '', constraints: '', format: '比較表：價格、條件、風險，最後給建議' }, ask: ['goal', 'budget', 'constraints'] },
 ];
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const ROOT = path.resolve(__dirname, '..'), UI = path.join(__dirname, 'ui');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const APP = process.argv.includes('--app');
@@ -158,10 +160,11 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
 
   function stateView() {
     const s = db().settings;
-    const ais = Object.fromEntries(Object.entries(s.ais).map(([k, a]) => [k, { ...a, guarantee: a.mode === 'manual' ? null : providers.guarantee(a), needsAck: providers.needsAck(a), seat: !DEFAULT_AIS()[k],
+    const ais = Object.fromEntries(Object.entries(s.ais).map(([k, a]) => [k, { ...a, via: a.via === 'api' ? 'api' : 'cli', level: providers.levelOf(a), canApi: !!APIS[a.provider], envKeys: providers.foundEnv(a), guarantee: a.mode === 'manual' ? null : providers.guarantee(a), needsAck: providers.needsAck(a), seat: !DEFAULT_AIS()[k],
       caps: providers.capabilities(a), imageNote: (providers.PROVIDERS[a.provider] || {}).imageNote || '', modelNote: (providers.PROVIDERS[a.provider] || {}).modelNote || '',
-      records: (providers.PROVIDERS[a.provider] || {}).records || [], untested: !!(providers.PROVIDERS[a.provider] || {}).untested, beta: !!(providers.PROVIDERS[a.provider] || {}).beta, cli: (providers.PROVIDERS[a.provider] || {}).name || '', argvPrompt: !!(providers.PROVIDERS[a.provider] || {}).argvPrompt }]));
+      records: providers.isApi(a) ? providers.API_RECORDS : (providers.PROVIDERS[a.provider] || {}).records || [], untested: !!(providers.PROVIDERS[a.provider] || {}).untested, beta: !!(providers.PROVIDERS[a.provider] || {}).beta, cli: (providers.PROVIDERS[a.provider] || {}).name || '', argvPrompt: !!(providers.PROVIDERS[a.provider] || {}).argvPrompt }]));
     return {
+      apis: Object.fromEntries(Object.entries(APIS).map(([k, v]) => [k, { name: v.name, model: v.model, keyPage: v.keyPage }])), apiKeys: store.keys.view(),
       version: VERSION, settings: { ...s, ais, briefTemplates: s.briefTemplates || defaultBriefs(s.lang), relayTemplates: s.relayTemplates || defaultRelays(s.lang), teamTemplates: s.teamTemplates || defaultTeams(s.lang) },
       outputTemplates: Object.entries(outputs.OUTPUT_TEMPLATES).map(([key, v]) => ({ key, name: v.name })), seatTypes: Object.values(DEFAULT_AIS()).map(a => ({ provider: a.provider, name: a.name, cli: providers.PROVIDERS[a.provider].name })), levels: providers.LEVELS.map(k => ({ key: k, label: providers.LEVEL_LABEL[k] })),
       briefFields: BRIEF_FIELDS, memLabels: MEM_LABEL, queue: (db().queue || []).slice(-50).map(({ req, ...q }) => ({ ...q, q: String(req?.q || '').slice(0, 60), ids: req?.ids, mode: req?.mode })), queuePaused: !!db().queuePaused,
@@ -217,8 +220,10 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
       case '/api/settings': {
         for (const [k, v] of Object.entries(b.ais || {})) {
           const a = S.ais[k]; if (!a || !v) continue;
-          for (const f of ['name', 'role', 'model', 'cmd']) if (typeof v[f] === 'string') a[f] = v[f].trim().slice(0, f === 'role' ? 300 : 200);
+          for (const f of ['name', 'role', 'model', 'cmd', 'apiModel']) if (typeof v[f] === 'string') a[f] = v[f].trim().slice(0, f === 'role' ? 300 : 200);
           if (['auto', 'manual'].includes(v.mode)) a.mode = v.mode;
+          if (['cli', 'api'].includes(v.via)) a.via = v.via === 'api' && APIS[a.provider] ? 'api' : 'cli';
+          for (const f of ['useEnvKey', 'apiWeb']) if (typeof v[f] === 'boolean') a[f] = v[f];
           if (providers.LEVELS.includes(v.level)) { if (v.level !== a.level) a.ack = false; a.level = v.level; }
           if (typeof v.ack === 'boolean') a.ack = v.ack;
           if (typeof v.isolate === 'boolean') a.isolate = v.isolate;
@@ -229,6 +234,18 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
         if (b.limits) for (const [k, lo, hi] of [['maxCalls', 1, 100], ['maxRetries', 0, 10], ['timeoutMin', 1, 60], ['budgetChars', 4000, 200000], ['maxMinutes', 1, 600]]) if (Number.isFinite(+b.limits[k])) S.limits[k] = Math.max(lo, Math.min(hi, Math.round(+b.limits[k])));
         store.save(); return stateView();
       }
+      // API 金鑰：同一家公司的席位共用一把；先向官方要一次模型清單（免費）確認金鑰能用，才存起來
+      case '/api/keys/set': {
+        if (!APIS[b.provider]) throw new Error('這個 AI 不支援 API 連接');
+        const k = cleanKey(b.key); if (!k) throw new Error('這看起來不是 API 金鑰，請重新複製一次（不要包含空白或其他文字）');
+        let models = null, warn = '';
+        try { models = await listModels(b.provider, k); } catch (e) { const c = classify(e); if (c.kind === 'apikey') throw new Error(c.text); warn = c.text; }
+        store.keys.set(b.provider, k);
+        for (const [id, a] of Object.entries(S.ais)) if (a.provider === b.provider && diag()[id]?.via === 'api') delete diag()[id];
+        store.save(); return { models, warn, saved: store.keys.state().saved, state: stateView() };
+      }
+      case '/api/keys/remove': store.keys.remove(b.provider); return stateView();
+
       case '/api/settings/reset-ai': { const def = DEFAULT_AIS()[b.id]; if (def) { S.ais[b.id] = { ...def }; store.save(); } return stateView(); }
 
       case '/api/preview': return engine.preview(b);
@@ -239,11 +256,11 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
       case '/api/stop': engine.stop(); return;
       case '/api/manual': engine.manual(b); return;
 
-      case '/api/setup/check': return Promise.all(Object.entries(S.ais).map(([k, a]) => diagnose.check(k, a, diag()[k])));
+      case '/api/setup/check': return Promise.all(Object.entries(S.ais).map(([k, a]) => diagnose.check(k, a, diag()[k], { key: store.keys.get(a.provider) })));
       case '/api/setup/test': {
         const a = S.ais[b.id]; if (!a) throw new Error('找不到這個 AI');
         if (a.mode === 'manual') return { ok: false, text: '手動貼上模式不需要測試。' };
-        const r = await diagnose.test(a, { workdir: workdirFor(paths.workRoot, 'diagnose00', 'connection'), lang: S.lang });
+        const r = await diagnose.test(a, { workdir: workdirFor(paths.workRoot, 'diagnose00', 'connection'), lang: S.lang, key: store.keys.get(a.provider) });
         diag()[b.id] = r; if (r.rateLimit) (S.usage = S.usage || {})[b.id] = { rateLimit: r.rateLimit, at: Date.now() };
         store.save(); return r;
       }
@@ -382,13 +399,17 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
       }
       case '/api/models': {
         const a = S.ais[b.id], P = a && providers.PROVIDERS[a.provider]; if (!P) throw new Error('找不到這個 AI');
+        if (b.via === 'api' || (b.via === undefined && providers.isApi(a))) {   // API 連接：直接問官方這把金鑰能用哪些模型
+          const k = store.keys.get(a.provider); if (!k) return { models: [], note: '先設定金鑰，才能載入這個帳號能用的模型' };
+          try { return { models: await listModels(a.provider, k), note: '清單來自官方 API，依你的帳號而定' }; } catch (e) { throw new Error(classify(e).text); }
+        }
         const list = await Promise.resolve(P.models ? P.models() : []);
         return { models: list.map(x => (typeof x === 'string' ? { id: x, name: x } : x)), note: P.modelNote || '' };
       }
       case '/api/ais/add': {   // 新增席位：同一家 AI 用不同模型或角色多坐一位
         const base = Object.values(DEFAULT_AIS()).find(a => a.provider === b.provider); if (!base) throw new Error('請選擇 AI 類型');
         const id = 'seat' + uid().slice(-8), mode = Object.entries(DEFAULT_AIS()).filter(([k, a]) => a.provider === b.provider && S.ais[k]).map(([k]) => S.ais[k].mode)[0] || base.mode;   // 跟原本那位一樣用自動或手動
-        S.ais[id] = { ...base, mode, name: String(b.name || '').trim().slice(0, 30) || '新席位', model: String(b.model || '').trim().slice(0, 80), role: String(b.role || '').trim().slice(0, 300), ack: false };
+        S.ais[id] = { ...base, mode, via: Object.entries(S.ais).find(([, x]) => x.provider === b.provider)?.[1].via || 'cli', name: String(b.name || '').trim().slice(0, 30) || '新席位', model: String(b.model || '').trim().slice(0, 80), role: String(b.role || '').trim().slice(0, 300), ack: false };
         store.save(); return stateView();
       }
       case '/api/ais/delete': {

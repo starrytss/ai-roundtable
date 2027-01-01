@@ -1,11 +1,11 @@
-﻿AI Roundtable v1.7
+﻿AI Roundtable v1.8
 ==================
 by SamEgg Lab
 English guide and source code: https://github.com/starrytss/ai-roundtable
 （中文說明在下方）
 
 Seat the ChatGPT, Claude, Gemini, Grok and Muse subscriptions you already have around one table: each AI proposes, they challenge each other, and a moderator writes the conclusion.
-Every AI runs through the official command-line tool on your computer with your own account. No API keys needed.
+Every AI runs through the official command-line tool on your computer with your own subscription. No API keys needed; if you prefer, each AI can use your own API key instead (billed by usage).
 
 [Install]
 1. Extract this folder (don't run anything from inside the zip)
@@ -26,13 +26,13 @@ Every AI runs through the official command-line tool on your computer with your 
 This tool is not an official product of OpenAI, Anthropic, Google, xAI or Meta.
 
 
-AI圓桌會議 v1.7
+AI圓桌會議 v1.8
 ================
 山姆蛋實驗室 SamEgg Lab 製作
 使用說明與常見問題：https://samtss.com/tools/ai-roundtable/
 
 讓你訂閱的 ChatGPT、Claude、Gemini、Grok、Muse 圍坐一桌開會：各自提案、互相挑戰，最後由主持人整理出結論。
-每個 AI 都透過你電腦上的官方命令列工具、使用你自己的帳號。
+每個 AI 都透過你電腦上的官方命令列工具、使用你自己的訂閱帳號；也可以個別改用你自己的 API 金鑰（依用量計費）。
 
 【安裝】
 1. 解壓縮這個資料夾（不要直接在壓縮檔裡執行）
@@ -69,7 +69,7 @@ AI圓桌會議 v1.7
 - 收斂提示與時間上限：新一輪和上一輪很接近時提示可以直接總結；整場討論超過時間上限會自動停止並註明原因
 
 【v1.5 新增】
-- 這個對話的分工：按輸入區的「👥 分工」，為每位 AI 指定這次的職務（例如市場、成本、風險），大家同時往不同方向研究，最後由主持人整合成一份結論
+- 這個對話的分工：按輸入區的「分工」，為每位 AI 指定這次的職務（例如市場、成本、風險），大家同時往不同方向研究，最後由主持人整合成一份結論
 - 分工只套用在這個對話，會取代 AI 設定裡的角色；可以存成研究團隊範本（內建「市場調查小組」「產品評估小組」）
 - 同一家 AI 想做兩個方向：先在 AI 設定「新增 AI 席位」，再在分工裡各填一個職務
 - 送出前的檢查列與每張回答卡片都會標出職務；重試與再討論一輪沿用同一組分工
@@ -80,12 +80,21 @@ AI圓桌會議 v1.7
 - 升級前已經在用的程式維持中文
 
 【v1.7 新增】
-- Muse（測試版）：透過 Meta 官方的 Muse Code、用你自己的 Meta 帳號加入討論。已在 Windows 上用模擬服務測過，還沒有用真實帳號測試；沒有訂閱也能用手動貼上
+- Muse（測試版）：透過 Meta 官方的 Muse Code、用你自己的 Meta 帳號加入討論；沒有訂閱也能用手動貼上
 - 更新時在 Setup.bat 對 Muse 回答 Y，就會安裝、登入並自動使用；回答 N 會是手動貼上，之後可在「檢查連線」按「改成自動」
 - 修正長篇中文回答偶爾出現亂碼；安裝時選中文，畫面與捷徑名稱現在真的會是中文
 - 剛裝好的 AI 程式按「重新檢查」就找得到；可以一次測試全部 AI；新增席位改用表單
 
+【v1.8 新增】
+- 全新介面：開始畫面是一張圓桌，點座位就能換人；討論方式、輪數、主持人與成果格式集中在一個設定面板；進行中看得到走到第幾輪
+- 每個 AI 都可以選擇連接方式：官方程式（你的訂閱，預設）、API 金鑰（依用量計費）或手動貼上，可以混著同桌
+- 金鑰先免費檢查再加密保存，不會放進備份與匯出檔；送出前會寫出這次有幾次呼叫依用量計費
+- Claude 用 API 連接時，如果安全規則拒絕回答，可能改由 Anthropic 的備援模型回答
+- 電腦上如果有 API 金鑰的環境變數，不會再讓官方程式改成依用量計費；檢查連線會顯示目前用的是訂閱還是 API 帳號
+- 修正 Codex 短暫斷線後已經完成的回答被當成失敗
+
 【權限】
+- 用 API 連接的 AI：沒有任何工具碰得到你的電腦
 - Claude：工具清單與檔案範圍由 Claude Code 強制
 - ChatGPT（Codex）：寫入由沙盒限制在工作資料夾；仍可讀取電腦上的檔案
 - Gemini（Antigravity）：本程式無法限制它的檔案與指令權限，需要你先確認
@@ -100,7 +109,7 @@ AI圓桌會議 v1.7
 
 【需要】
 - Windows 10 或 11、Node.js LTS（安裝程式會自動安裝）
-- 至少一個 AI 訂閱；沒有訂閱的 AI 也能用「手動貼上」模式加入討論
+- 至少一個 AI 訂閱或 API 金鑰；沒有的 AI 也能用「手動貼上」模式加入討論
 
 【注意】
 - 本工具不是 OpenAI、Anthropic、Google、xAI、Meta 的官方產品

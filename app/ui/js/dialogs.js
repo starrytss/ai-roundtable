@@ -1,5 +1,5 @@
 // 對話框：傳送內容預覽、AI 設定與權限、連線檢查、隱私與資料、工作資料夾、專案
-import { $, S, api, esc, ai, av, toast, savePref, badge, P, when } from './core.js';
+import { $, S, api, esc, ai, av, toast, savePref, badge, P, when, ico, viaOf } from './core.js';
 import { req, refreshCheck, renderComposer } from './composer.js';
 import { capsHtml, loadModels, deleteSeat } from './phase4.js';
 import { tr } from './i18n.js';
@@ -20,7 +20,7 @@ export async function openPreview(onConfirm) {
   const holders = key => pv.recipients.filter(r => (r.answer || r.summary).sections.some(s => s.key === key && s.included && s.sent)).map(r => esc(r.name)).join('、') || '無';
   let h = '';
   if (pv.problem) h += `<div class="notice bad">${esc(pv.problem.text)}</div>`;
-  h += '<label>接收者與權限</label>' + pv.recipients.map(r => `<div class="aiset2"><div class="hd">${av(r.ai)}<b>${esc(r.name)}</b><span class="small">${r.roles.map(x => ROLE[x]).join('、')}${r.outside ? '（未勾選參與）' : ''}</span>${badge(r.guarantee)}<span class="small">${r.mode === 'manual' ? '手動貼上' : esc((S.D.levels.find(l => l.key === r.level) || {}).label || '')}</span></div>
+  h += '<label>接收者與權限</label>' + pv.recipients.map(r => `<div class="prow"><div class="hd">${av(r.ai)}<b>${esc(r.name)}</b><span class="small">${r.roles.map(x => ROLE[x]).join('、')}${r.outside ? '（未勾選參與）' : ''}</span>${r.mode === 'manual' ? '' : r.via === 'api' ? '<span class="badge partial">API 金鑰，依用量計費</span>' : badge(r.guarantee)}<span class="small">${r.mode === 'manual' ? '手動貼上' : esc((S.D.levels.find(l => l.key === r.level) || {}).label || '')}</span></div>
       <ul class="notes">${(r.guarantee?.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}${r.missing ? `<li style="color:var(--danger)">找不到程式 ${esc(r.missing)}</li>` : ''}</ul></div>`).join('');
   h += `<label>要附上的內容</label><div class="row2">${Object.entries(LABEL).map(([k, l]) => `<label class="sk"><input type="checkbox" data-inc="${k}" ${inc[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
     <div class="row2"><label class="sk"><input type="checkbox" id="pvRedact" ${pv.redact ? 'checked' : ''}> 送出前遮蔽敏感資訊（Email、電話、身分證、卡號、金鑰、密碼）</label></div>`;
@@ -34,7 +34,7 @@ export async function openPreview(onConfirm) {
   h += '<div class="small">第 2 輪起，每位參與者會收到其他 AI 上一輪的回答；主持人會收到問題與最後一輪全部回答。手動貼上的 AI 由你自己複製同樣的內容到它的網站。</div>';
   $('#pvBody').innerHTML = h;
   const e = pv.estimate;
-  $('#pvFoot').textContent = `預計 ${e.total} 次 CLI 呼叫（自動 ${e.auto}、手動 ${e.manual}，上限 ${e.max}）。${e.note}`;
+  $('#pvFoot').textContent = `預計 ${e.total} 次呼叫（自動 ${e.auto}、手動 ${e.manual}，上限 ${e.max}）。${e.note}`;
   $('#pvSend').disabled = !!pv.problem;
   $('#pvBody').onchange = ev => {
     const k = ev.target.dataset.inc;
@@ -46,35 +46,86 @@ export async function openPreview(onConfirm) {
 }
 
 /* ---------- AI 設定與權限 ---------- */
-export function openAISettings() {
-  const st = S.D.settings, levels = S.D.levels;
-  $('#aiform').innerHTML = Object.entries(st.ais).map(([k, a]) => `<div class="aiset2" data-k="${k}">
-    <div class="hd">${av(k)}<b>${esc(a.name)}</b><span class="small">${esc(a.provider === 'custom' ? '自訂指令' : a.cli || '')}${a.untested ? '（尚未實測）' : a.beta ? '（測試版）' : ''}</span><span class="grow"></span>${a.mode === 'auto' ? badge(a.guarantee) : badge({ level: 'manual' })}</div>
-    <div class="row2"><select class="field" data-f="mode"><option value="auto" ${a.mode === 'auto' ? 'selected' : ''}>自動（透過 CLI）</option><option value="manual" ${a.mode === 'manual' ? 'selected' : ''}>手動貼上</option></select>
-      <select class="field" data-f="level" ${a.mode === 'manual' ? 'disabled' : ''}>${levels.map(l => `<option value="${l.key}" ${a.level === l.key ? 'selected' : ''}>${l.label}</option>`).join('')}</select></div>
+const openCards = new Set(), editKey = new Set();   // 展開中的 AI、正在更換金鑰的公司
+const VIA = { cli: ['官方程式', '用你登入的訂閱帳號'], api: ['API 金鑰', '依用量計費'], manual: ['手動貼上', '自己複製貼回'] };
+const planOf = k => (SU.list || []).find(r => r.id === k)?.account;
+function viaText(k, a) {
+  const key = (S.D.apiKeys || {})[a.provider];
+  if (viaOf(a) === 'manual') return '手動貼上';
+  if (viaOf(a) === 'api') return key ? `API 金鑰 ····${esc(key.tail)}` : '<em class="need">API 金鑰還沒設定</em>';
+  return a.provider === 'custom' ? '自訂指令' : `${esc(a.cli || '')}<i>·</i>${a.useEnvKey && a.envKeys?.length ? '電腦上的 API 金鑰' : planOf(k) === 'plan' ? '訂閱帳號' : planOf(k) === 'api' ? 'API 帳號' : '你登入的帳號'}`;
+}
+function apiFields(k, a) {
+  const api = S.D.apis[a.provider], key = (S.D.apiKeys || {})[a.provider];
+  const form = `<div class="row2"><input class="field" type="password" data-key placeholder="貼上 ${esc(api.name)} 金鑰" aria-label="API 金鑰" autocomplete="off" spellcheck="false"><button class="btn gold" data-keyset="${a.provider}">檢查並儲存</button></div>
+      <div class="small"><a href="${esc(api.keyPage)}" target="_blank" rel="noopener noreferrer">到官網建立金鑰</a>　金鑰會加密存在這台電腦，不會放進備份與匯出檔。</div>`;
+  return `<label>${esc(api.name)} 金鑰</label>
+    ${key && !editKey.has(a.provider) ? `<div class="keyrow"><span class="dot ok"></span><span class="grow">${key.saved ? '已加密保存' : '只放在記憶體（這台電腦無法加密），關閉程式後要重新貼上'}　<code class="inline">····${esc(key.tail)}</code></span><button class="btn" data-keyedit="${a.provider}">更換</button><button class="btn" data-keydel="${a.provider}">移除</button></div>` : form}
+    <div class="notice pay">費用由你的 ${esc(api.name)} 帳號依用量支付，和訂閱方案分開計算。同一家的席位共用這把金鑰。</div>
+    <label>模型</label><input class="field" data-f="apiModel" data-mid="${k}" list="models-${k}" value="${esc(a.apiModel || '')}" placeholder="預設：${esc(api.model)}"><datalist id="models-${k}"></datalist>
+    <label class="sk top"><input type="checkbox" data-f="apiWeb" ${a.apiWeb === false ? '' : 'checked'}> 可以上網搜尋與讀網頁（可能另外計費）</label>`;
+}
+function cliFields(k, a) {
+  return `${a.envKeys?.length && !a.useEnvKey ? `<div class="small">電腦上有 ${a.envKeys.map(esc).join('、')}，已經幫你略過，不會因此改成依用量計費。</div>` : ''}
+    <label>權限</label><select class="field" data-f="level">${S.D.levels.map(l => `<option value="${l.key}" ${a.level === l.key ? 'selected' : ''}>${l.label}</option>`).join('')}</select>
     ${capsHtml(a.caps)}
-    ${a.mode === 'auto' ? `<ul class="notes">${(a.guarantee?.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-    ${a.mode === 'auto' && a.guarantee?.level === 'none' ? `<div class="ack"><label class="sk"><input type="checkbox" data-f="ack" ${a.ack ? 'checked' : ''}> 我了解 ${esc(a.name)} 無法由本程式限制權限，它可能讀寫電腦上的檔案或執行動作；只在我信任這次內容時使用。</label></div>` : ''}
-    <input class="field" data-f="role" value="${esc(a.role)}" placeholder="角色，例如：專找漏洞的審查者" style="width:100%;margin-top:6px">
-    <details><summary>進階</summary>
-      <div class="row2"><input class="field" data-f="model" data-mid="${k}" list="models-${k}" value="${esc(a.model)}" placeholder="模型（留空 = CLI 預設）" title="${esc(a.modelNote || '')}"><datalist id="models-${k}"></datalist></div>
-      <div class="small">${esc(a.modelNote || '')}${a.imageNote ? '　圖片：' + esc(a.imageNote) : ''}</div>
-      ${['claude', 'codex'].includes(a.provider) ? `<label class="sk"><input type="checkbox" data-f="loadlocal" ${a.isolate === false ? 'checked' : ''}> 載入我的本機設定與技能（${a.provider === 'claude' ? 'CLAUDE.md、外掛、hooks、MCP' : 'config.toml 的通知程式與外掛'}）</label>` : ''}
+    <ul class="notes">${(a.guarantee?.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul>
+    ${a.guarantee?.level === 'none' ? `<div class="ack"><label class="sk"><input type="checkbox" data-f="ack" ${a.ack ? 'checked' : ''}> 我了解 ${esc(a.name)} 無法由本程式限制權限，它可能讀寫電腦上的檔案或執行動作；只在我信任這次內容時使用。</label></div>` : ''}
+    <label>模型</label><input class="field" data-f="model" data-mid="${k}" list="models-${k}" value="${esc(a.model)}" placeholder="留空就用預設" title="${esc(a.modelNote || '')}"><datalist id="models-${k}"></datalist>
+    ${a.modelNote ? `<div class="small">${esc(a.modelNote)}</div>` : ''}`;
+}
+export function openAISettings(focus) {
+  const st = S.D.settings;
+  if (typeof focus === 'string') openCards.add(focus);
+  $('#aiform').innerHTML = Object.entries(st.ais).map(([k, a]) => {
+    const via = viaOf(a), kinds = a.canApi ? ['cli', 'api', 'manual'] : ['cli', 'manual'];
+    return `<details class="aiset2" data-k="${k}" style="--c:${av(k).match(/--c:([^"]+)/)[1]}" ${openCards.has(k) ? 'open' : ''}>
+    <summary>${av(k)}<span class="who2"><b>${esc(a.name)}</b><small>${viaText(k, a)}</small></span>${via === 'cli' && (a.untested || a.beta) ? `<span class="mtag">${a.untested ? '尚未實測' : '測試版'}</span>` : ''}${via === 'cli' ? badge(a.guarantee) : via === 'api' ? '<span class="badge enforced">碰不到電腦</span>' : ''}${ico('down')}</summary>
+    <div class="aib">
+    <label>連接方式</label><div class="seg conn">${kinds.map(v => `<button data-conn="${v}" aria-pressed="${v === via}"><b>${a.provider === 'custom' && v === 'cli' ? '自訂指令' : VIA[v][0]}</b><small>${a.provider === 'custom' && v === 'cli' ? '用你自己填的指令' : VIA[v][1]}</small></button>`).join('')}</div>
+    <input type="hidden" data-f="mode" value="${a.mode}"><input type="hidden" data-f="via" value="${a.via}">
+    ${via === 'api' ? apiFields(k, a) : via === 'cli' ? cliFields(k, a) : '<div class="small">討論時會給你一段提示，貼到這個 AI 的網站，再把回覆貼回來。</div>'}
+    <label>角色　<span class="small">可以不填</span></label><input class="field" data-f="role" value="${esc(a.role)}" placeholder="角色，例如：專找漏洞的審查者">
+    <details class="adv"><summary>進階</summary>
+      ${a.imageNote && via === 'cli' ? `<div class="small">圖片：${esc(a.imageNote)}</div>` : ''}
+      ${via === 'cli' && ['claude', 'codex'].includes(a.provider) ? `<label class="sk"><input type="checkbox" data-f="loadlocal" ${a.isolate === false ? 'checked' : ''}> 載入我的本機設定與技能（${a.provider === 'claude' ? 'CLAUDE.md、外掛、hooks、MCP' : 'config.toml 的通知程式與外掛'}）</label>` : ''}
+      ${via === 'cli' && (a.envKeys?.length || a.useEnvKey) ? `<label class="sk"><input type="checkbox" data-f="useEnvKey" ${a.useEnvKey ? 'checked' : ''}> 讓官方程式使用電腦上的 API 金鑰設定（可能改成依用量計費）</label>` : ''}
       ${a.provider === 'custom' ? `<div class="row2"><input class="field" data-f="cmd" value="${esc(a.cmd)}" placeholder="自訂 CLI 指令"></div>` : ''}
       <div class="small">資料保存：${(a.records || []).map(esc).join('；')}</div>
       ${a.seat ? `<button class="btn" data-delseat="${k}" style="margin-top:6px;color:var(--danger)">刪除這個席位</button>` : `<button class="btn" data-reset="${k}" style="margin-top:6px">恢復預設</button>`}
-    </details></div>`).join('');
+    </details></div></details>`; }).join('');
   const L = st.limits;
   $('#limits').innerHTML = `<div class="kv"><span>每次送出的自動呼叫上限</span><input class="field" type="number" data-lim="maxCalls" value="${L.maxCalls}">
     <span>每一步最多重試</span><input class="field" type="number" data-lim="maxRetries" value="${L.maxRetries}">
     <span>單次呼叫逾時（分鐘）</span><input class="field" type="number" data-lim="timeoutMin" value="${L.timeoutMin}">
     <span>每次提示的內容預算（字）</span><input class="field" type="number" data-lim="budgetChars" value="${L.budgetChars}">
     <span>整場討論時間上限（分鐘）</span><input class="field" type="number" data-lim="maxMinutes" value="${L.maxMinutes || 60}"></div>
-    <div class="small">呼叫次數是本程式呼叫 CLI 的次數，不等於模型推論次數或費用。本程式不會自動改用付費管道。</div>`;
-  $('#aiform').onchange = e => { if (['mode', 'level'].includes(e.target.dataset.f)) saveAI(false).then(openAISettings); };
-  document.querySelectorAll('#aiform [data-mid]').forEach(i => loadModels(i.dataset.mid, i));
-  $('#aiform').onclick = async e => { if (e.target.dataset.delseat) return deleteSeat(e.target.dataset.delseat, () => { openAISettings(); renderComposer(); }); const r = e.target.dataset.reset; if (r && confirm('把這個 AI 的設定恢復成預設值？')) { S.D = { ...S.D, ...(await api('/api/settings/reset-ai', { id: r })) }; openAISettings(); renderComposer(); } };
+    <div class="small">呼叫次數是本程式呼叫 AI 的次數，不等於模型推論次數或費用。只有你選了 API 金鑰的 AI 才會依用量計費，本程式不會自動改用。</div>`;
+  const redraw = () => { openAISettings(); renderComposer(); };
+  $('#aiform').onchange = e => { if (e.target.dataset.f === 'level') saveAI(false).then(() => openAISettings()); };
+  document.querySelectorAll('#aiform > details').forEach(d => { d.ontoggle = () => { d.open ? openCards.add(d.dataset.k) : openCards.delete(d.dataset.k); if (d.open && !d._m) { d._m = 1; const i = d.querySelector('[data-mid]'); if (i) loadModels(d.dataset.k, i); } }; });
+  $('#aiform').onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const ds = b.dataset, row = b.closest('[data-k]');
+    if (ds.conn) {
+      row.querySelector('[data-f=mode]').value = ds.conn === 'manual' ? 'manual' : 'auto';
+      if (ds.conn !== 'manual') row.querySelector('[data-f=via]').value = ds.conn;
+      return saveAI(false).then(() => openAISettings());
+    }
+    if (ds.keyset) {
+      const i = row.querySelector('[data-key]'); if (!i.value.trim()) return i.focus();
+      b.disabled = true; b.textContent = '檢查中…';
+      const r = await api('/api/keys/set', { provider: ds.keyset, key: i.value });
+      if (r.error) { b.disabled = false; b.textContent = '檢查並儲存'; return toast(r.error, 5000); }
+      i.value = ''; editKey.delete(ds.keyset); S.D = { ...S.D, ...r.state }; toast(r.warn ? `金鑰已儲存，但目前無法確認能不能用：${r.warn}` : '金鑰可以使用，已加密保存', r.warn ? 5000 : 2600); return redraw();
+    }
+    if (ds.keyedit) { editKey.add(ds.keyedit); openAISettings(); return $(`#aiform [data-k="${row.dataset.k}"] [data-key]`)?.focus(); }
+    if (ds.keydel) { if (!confirm('從這台電腦移除這把金鑰？金鑰本身仍然有效，要停用請到官網。')) return; S.D = { ...S.D, ...(await api('/api/keys/remove', { provider: ds.keydel })) }; return redraw(); }
+    if (ds.delseat) return deleteSeat(ds.delseat, redraw);
+    if (ds.reset && confirm('把這個 AI 的設定恢復成預設值？')) { S.D = { ...S.D, ...(await api('/api/settings/reset-ai', { id: ds.reset })) }; redraw(); }
+  };
   if (!$('#dlgAI').open) $('#dlgAI').showModal();
+  if (typeof focus === 'string') $(`#aiform [data-k="${focus}"]`)?.scrollIntoView({ block: 'nearest' });
 }
 export async function saveAI(close = true) {
   const ais = {};
@@ -95,27 +146,35 @@ export async function saveAI(close = true) {
 
 /* ---------- 連線檢查 ---------- */
 const SU = { list: null, busy: {} };
-const ST = { not_installed: ['bad', '❌ 未安裝'], incompatible: ['bad', '⚠️ 版本不相容'], not_logged_in: ['warn', '⚠️ 未登入'], untested: ['man', '⏺ 尚未測試'],
-  ok: ['ok', '✅ 測試通過'], quota: ['warn', '⚠️ 用量受限'], failed: ['bad', '❌ 測試失敗'], manual: ['man', '✋ 手動貼上'] };
+const ST = { not_installed: ['bad', '未安裝'], incompatible: ['bad', '版本不相容'], not_logged_in: ['warn', '未登入'], untested: ['man', '尚未測試'],
+  ok: ['ok', '測試通過'], quota: ['warn', '用量受限'], failed: ['bad', '測試失敗'], manual: ['man', '手動貼上'], no_key: ['warn', '還沒有金鑰'] };
+// 用哪一種身分連線，直接寫在每一列
+function identity(r) {
+  if (r.via === 'manual' || ['not_installed', 'incompatible'].includes(r.status)) return '';
+  if (r.via === 'api') return `<span class="idn pay">${esc(r.api)}，依用量計費</span>`;
+  if (r.usedEnv?.length) return `<span class="idn pay">使用電腦上的 ${r.usedEnv.map(esc).join('、')}</span>`;
+  return r.account === 'plan' ? '<span class="idn">訂閱帳號登入</span>' : r.account === 'api' ? '<span class="idn pay">官方程式目前登入的是 API 帳號，依用量計費</span>' : '<span class="idn">用你登入的帳號</span>';
+}
 function renderSetup() {
   if (!SU.list) { $('#setupList').innerHTML = '<div class="shimmer"></div><div class="shimmer"></div><div class="small">正在偵測你電腦上的 AI 程式…</div>'; return; }
   $('#setupList').innerHTML = SU.list.map(r => {
-    const [c, label] = SU.busy[r.id] ? ['warn', '⏳ 測試中'] : ST[r.status] || ['man', r.status], b = [];
+    const [c, label] = SU.busy[r.id] ? ['warn', '測試中…'] : ST[r.status] || ['man', r.status], b = [];
     const btn = (act, txt, gold) => `<button class="btn${gold ? ' gold' : ''}" data-su="${act}" data-id="${r.id}" ${SU.busy[r.id] ? 'disabled' : ''}>${txt}</button>`;
     if (r.status === 'not_installed') b.push(btn('install', '安裝', 1), btn('page', '說明'));
     if (r.status === 'incompatible') b.push(btn('page', '更新說明', 1));
     if (r.status === 'not_logged_in') b.push(btn('login', '登入', 1));
-    if (r.installed && r.status !== 'incompatible') b.push(btn('test', '測試'));
+    if (r.status === 'no_key') b.push(btn('key', '設定金鑰', 1));
+    if (r.installed && !['incompatible', 'no_key'].includes(r.status)) b.push(btn('test', '測試'));
     if (r.status === 'manual' && r.provider !== 'custom') b.push(btn('auto', '改成自動'));
     const when2 = r.last?.at ? `（${when(r.last.at)}）` : '';
-    return `<div class="srow">${av(r.id)}<div><b>${esc(r.name)}</b><span class="st ${c}">${label}${r.status === 'ok' ? when2 : ''}</span>
-      <div class="small sm">${esc(r.next || '')}${r.version ? `<br>版本：${esc(r.version)}` : ''}${r.missingFlags?.length ? `<br>缺少參數：${r.missingFlags.map(esc).join(' ')}` : ''}${r.last && !r.last.ok && r.last.raw ? `<br>原始訊息：${esc(r.last.raw.slice(0, 160))}` : ''}</div></div><div class="sa">${b.join('')}</div></div>`;
+    return `<div class="srow">${av(r.id)}<div><b>${esc(r.name)}</b><span class="st ${c}"><span class="dot ${c}"></span>${label}${r.status === 'ok' ? when2 : ''}</span>${identity(r)}
+      <div class="small sm">${[r.status === 'ok' ? '' : esc(r.next || ''), r.version ? `版本：${esc(r.version)}` : ''].filter(Boolean).join('<br>')}${r.ignoredEnv?.length ? `<br>電腦上的 ${r.ignoredEnv.map(esc).join('、')} 不會被使用` : ''}${r.missingFlags?.length ? `<br>缺少參數：${r.missingFlags.map(esc).join(' ')}` : ''}${r.last && !r.last.ok && r.last.raw ? `<br>原始訊息：${esc(r.last.raw.slice(0, 160))}` : ''}</div></div><div class="sa">${b.join('')}</div></div>`;
   }).join('');
   const can = testable();
   $('#setupAll').disabled = !can.length || Object.values(SU.busy).some(Boolean); $('#setupAll').hidden = can.length < 2;
 }
 // 已安裝、版本相容、沒有明確顯示未登入的 AI 才能一次測試
-const testable = () => (SU.list || []).filter(r => r.installed && !['incompatible', 'not_logged_in'].includes(r.status));
+const testable = () => (SU.list || []).filter(r => r.installed && !['incompatible', 'not_logged_in', 'no_key'].includes(r.status));
 async function runTests(ids) {
   for (const id of ids) SU.busy[id] = true; renderSetup();
   await Promise.all(ids.map(async id => { await api('/api/setup/test', { id }); SU.busy[id] = false; }));
@@ -128,13 +187,14 @@ export function bindSetup(reload) {
     const b = e.target.closest('[data-su]'); if (!b || b.disabled) return;
     const { su, id } = b.dataset;
     if (su === 'test') return runTests([id]);
+    if (su === 'key') { $('#dlgSetup').close(); return openAISettings(id); }
     if (su === 'auto') { const r = await api('/api/settings', { ais: { [id]: { mode: 'auto' } } }); if (r.error) return toast(r.error); S.D = { ...S.D, ...r }; renderComposer(); return checkSetup(); }
     await api('/api/setup/open', { id, action: su });
     if (su !== 'page') toast('已開啟視窗，完成後回來按「重新檢查」', 3000);
   };
   $('#setupRe').onclick = checkSetup; $('#setupAll').onclick = () => runTests(testable().map(r => r.id));
   $('#setupGo').onclick = async () => {
-    const ok = (SU.list || []).filter(r => r.status === 'ok').map(r => r.id);
+    const ok = (SU.list || []).filter(r => r.status === 'ok' && !ai(r.id).needsAck).map(r => r.id);
     if (ok.length) { S.pref.ids = ok; savePref(); }
     $('#dlgSetup').close(); await reload();
   };
@@ -165,7 +225,7 @@ export async function openData() {
     <label>送出與連線</label>
     <label class="sk"><input type="checkbox" data-priv="redact" ${st.privacy.redact ? 'checked' : ''}> 預設在送出前遮蔽敏感資訊</label>
     <label class="sk"><input type="checkbox" data-priv="reduceTraffic" ${st.privacy.reduceTraffic ? 'checked' : ''}> 關閉 Claude Code 的非必要連線（遙測、錯誤回報、自動更新檢查）</label>
-    <div class="small">本程式本身不連任何外部網站（不載入網路字型、沒有分析工具）。對話內容只會透過你選擇的 AI 的官方 CLI 傳送到該服務。</div>
+    <div class="small">本程式不載入網路字型，也沒有分析工具。對話內容只會送到你選擇的 AI：透過它的官方程式，或你設定了金鑰的官方 API。</div>
     <label>各家 CLI 自己保存的資料與登出</label>
     <ul class="notes">${Object.values(d.records).filter(r => r.records.length).map(r => `<li><b>${esc(r.name)}</b>：${r.records.map(esc).join('；')}${r.logout ? `；登出：<code class="inline">${esc(r.logout)}</code>` : ''}</li>`).join('')}</ul>
     <div class="small">解除安裝 AI圓桌會議不會登出這些 CLI，也不會刪除它們自己的紀錄；需要時請在終端機執行上面的登出指令。</div>`;

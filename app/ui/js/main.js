@@ -1,6 +1,6 @@
 import { $, S, api, esc, ai, toast, copy, savePref, when, secs, P, tokenParam, STATUS } from './core.js';
 import { renderChat, chatMarkdown, texts, toggleExpand, rememberToggle, MODES } from './chat.js';
-import { renderComposer, bindComposer, autosize, refreshCheck, req, lastPreview, renderHL, renderExtras } from './composer.js';
+import { renderComposer, bindComposer, toggleAI, autosize, refreshCheck, req, lastPreview, renderHL, renderExtras } from './composer.js';
 import { bindImages, addToQueue, renderQueueCount, openQueue, bindQueue, openSearch, bindSearch, renderTags, editTags, toggleFavorite, openAnon, bindAnon, addSeat } from './phase4.js';
 import { bindTeam } from './team.js';
 import { startI18n, tr } from './i18n.js';
@@ -23,12 +23,15 @@ async function load() {
 }
 let lastKey = '', lastTeam = '', wasRunning = false, shown = false, noticed = false;
 
+// 對話依日期分組
+function dayGroup(ts) { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(ts).setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? '今天' : d === 1 ? '昨天' : d < 7 ? '過去 7 天' : '更早'; }
 function renderSide() {
   $('#proj').innerHTML = S.D.projects.map(p => `<option value="${p.id}" ${p.id === S.pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const kw = $('#search').value.trim().toLowerCase(), list = ((P() || {}).chats || []).filter(c => !kw || (c.title || '').toLowerCase().includes(kw));
-  $('#chats').innerHTML = list.map(c => `<li class="${c.id === S.cid ? 'on' : ''}" data-id="${c.id}">
+  let group = '';
+  $('#chats').innerHTML = list.map(c => { const g = dayGroup(c.updated), head = g === group ? '' : `<li class="dg">${group = g}</li>`; return head + `<li class="${c.id === S.cid ? 'on' : ''}" data-id="${c.id}">
       <span class="t" title="${c.branchOf ? '分支自「' + esc(c.branchOf.title) + '」' : ''}">${c.branchOf ? '↳ ' : ''}${esc(c.title)}${(c.tags || []).map(t => `<span class="tg">#${esc(t)}</span>`).join('')}</span><span class="d" title="${esc(STATUS[c.status] || '')}">${['partial', 'failed', 'interrupted'].includes(c.status) ? '⚠ ' : ''}${when(c.updated)}</span>
-      <span class="acts"><button data-ren="${c.id}" title="重新命名">✎</button><button data-del="${c.id}" title="刪除">✕</button></span></li>`).join('')
+      <span class="acts"><button data-ren="${c.id}" title="重新命名">✎</button><button data-del="${c.id}" title="刪除">✕</button></span></li>`; }).join('')
     || `<li class="small" style="cursor:default">${kw ? '找不到符合的對話' : '還沒有對話'}</li>`;
 }
 
@@ -91,7 +94,7 @@ async function doSend() {
   if (window.Notification && Notification.permission === 'default') Notification.requestPermission();
   if (!S.cid) { S.cid = (await api('/api/chat/new', { pid: S.pid })).id; }
   const r = await api('/api/send', req());
-  if (r.error) { toast(r.error, 4500); if (r.code === 'ack') openAISettings(); return; }
+  if (r.error) { toast(r.error, 4500); if (['ack', 'nokey'].includes(r.code)) openAISettings(r.ai); return; }
   $('#q').value = ''; S.pref.quote = null; S.pref.brief = null; S.pref.images = []; savePref(); renderExtras(); autosize(); await load();
   $('#log').scrollTop = $('#log').scrollHeight;
 }
@@ -108,9 +111,12 @@ async function act(url, body) {
   await tick();
 }
 $('#log').onclick = async e => {
-  const d = e.target.closest('[data-mem],[data-copysum],[data-more],[data-reask],[data-copytext],[data-exp],[data-mode],[data-retry],[data-retryall],[data-resum],[data-resume],[data-setup],[data-quote],[data-verify],[data-goto],[data-analyze],[data-iact],[data-outfile],[data-cmp],[data-branch],[data-gochat],[data-fav],[data-anon]');
+  const d = e.target.closest('[data-mem],[data-copysum],[data-more],[data-reask],[data-copytext],[data-exp],[data-mode],[data-retry],[data-retryall],[data-resum],[data-resume],[data-setup],[data-quote],[data-verify],[data-goto],[data-analyze],[data-iact],[data-outfile],[data-cmp],[data-branch],[data-gochat],[data-fav],[data-anon],[data-seat],[data-aiset]');
   if (!d) { document.body.classList.remove('side'); return; }
   const ds = d.dataset;
+  d.closest('details.menu')?.removeAttribute('open');
+  if (ds.seat) return toggleAI(ds.seat);
+  if (ds.aiset) return openAISettings(ds.aiset);
   if (ds.mode) { S.pref.mode = ds.mode; savePref(); renderComposer(); $('#q').value = tr(ds.ex); autosize(); return $('#q').focus(); }   // 範例問題跟著介面語言
   if (ds.copytext) return copy(texts[ds.copytext]);
   if (ds.exp) { toggleExpand(ds.exp); return renderChat(); }
@@ -209,12 +215,14 @@ $('#menu').onclick = () => document.body.classList.toggle('side');
 
 /* ---------- 對話框 ---------- */
 document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
-$('#aiset').onclick = openAISettings;
+$('#aiset').onclick = () => openAISettings();
+// 「更多」選單：點別的地方就收起來
+document.addEventListener('pointerdown', e => document.querySelectorAll('details.menu[open]').forEach(m => { if (!m.contains(e.target)) m.removeAttribute('open'); }));
 $('#saveai').onclick = () => saveAI(true);
 $('#aicheck').onclick = () => { $('#dlgAI').close(); openSetup(); };
 $('#dataset').onclick = openData;
 bindSetup(load); bindData(load); bindProject(load); bindBrief(() => { renderExtras(); refreshCheck(); }); bindMem(load); bindAnalyze(tick); bindMemList(load);
-bindComposer({ onSend: sendQ, onPreview: () => openPreview(doSend), openAI: openAISettings, openBrief, openRelay, openMaterials });
+bindComposer({ onSend: sendQ, onPreview: () => openPreview(doSend), openAI: () => openAISettings(lastPreview?.problem?.ai), openBrief, openRelay, openMaterials });
 bindRelay(); bindMaterials(); bindOutput(tick); bindFiles(); bindDiff(load); bindTeam(load);
 bindImages(); bindQueue(load); bindSearch(load); bindAnon();
 $('#queuebtn').onclick = () => addToQueue(load);

@@ -2,6 +2,7 @@
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn, execFile } = require('child_process');
 const { createParser } = require('./parsers');
+const { runApi } = require('./api');
 
 const decode = b => { const u = b.toString('utf8'); if (!u.includes('�')) return u; try { return new TextDecoder('big5').decode(b); } catch { return u; } };
 // 串流輸出：只在換行處切開再解碼。中文一個字有 3 個位元組，直接解碼每一塊會把切在中間的字變成亂碼
@@ -47,7 +48,7 @@ function run(inv, prompt, { cwd, timeoutMs = 600000, signal, onEvent = () => {} 
     const args = inv.args.map(fill), env = Object.fromEntries(Object.entries(inv.env || {}).map(([k, v]) => [k, fill(v)]));
     const parser = createParser(inv.parser), events = [], t0 = Date.now();
     let p, done = false, why = null;
-    try { p = spawn(inv.exe, args, { cwd, env: { ...process.env, ...env }, windowsHide: true, shell: false }); }
+    try { p = spawn(inv.exe, args, { cwd, env: { ...(inv.baseEnv ? inv.baseEnv() : process.env), ...env }, windowsHide: true, shell: false }); }
     catch (e) { dropTemp(temp); return reject(Object.assign(new Error(e.message), { code: e.code })); }
     const finish = (err, val) => { if (done) return; done = true; clearTimeout(timer); dropTemp(temp); signal?.removeEventListener?.('abort', onAbort); err ? reject(err) : resolve(val); };
     const timer = setTimeout(() => { why = 'timeout'; killTree(p); }, timeoutMs);
@@ -74,4 +75,7 @@ function run(inv, prompt, { cwd, timeoutMs = 600000, signal, onEvent = () => {} 
   });
 }
 
-module.exports = { run, sweepTemp, killTree, scrub, decode };
+// 依連接方式執行：官方程式或 API，回傳格式相同
+const call = (inv, prompt, opt) => (inv.api ? runApi(inv, prompt, opt) : run(inv, prompt, opt));
+
+module.exports = { run, call, sweepTemp, killTree, scrub, decode };

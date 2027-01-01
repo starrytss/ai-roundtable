@@ -22,7 +22,7 @@ function main() {
   const round = /你是查核整理員|You are the fact checker/.test(prompt) ? 'analysis' : /你是主持人|You are the moderator/.test(prompt) ? 'sum' : stage ? 'S' + stage : num(/目前是第 (\d+) 輪|This is round (\d+)\./) || '1';
   const who = process.env.RT_FAKE_AS || provider;
   const rule = rules[`${who}@${round}`] || rules[who] || 'ok';
-  if (process.env.RT_FAKE_LOG) fs.appendFileSync(process.env.RT_FAKE_LOG, JSON.stringify({ provider: who, round, args, stdin: prompt, cwd: process.cwd(), at: Date.now() }) + '\n');
+  if (process.env.RT_FAKE_LOG) fs.appendFileSync(process.env.RT_FAKE_LOG, JSON.stringify({ provider: who, round, args, stdin: prompt, cwd: process.cwd(), keyEnv: Object.keys(process.env).filter(k => /_API_KEY$|_AUTH_TOKEN$/.test(k)), at: Date.now() }) + '\n');
   const answer = round === 'analysis' ? ANALYSIS : rule === 'same' ? `${who} 每一輪都說一樣的話，沒有新的資訊` : `${who} 第${round}輪的回答`;
   if (rule === 'hang') return setTimeout(() => {}, 1e9);
   if (rule === 'slow') return setTimeout(() => emit(answer), 1500);
