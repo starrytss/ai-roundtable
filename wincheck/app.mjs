@@ -20,7 +20,8 @@ if (mode === 'seed') {   // v1.7.0：留下一個對話與設定，之後確認�
 const bare = { PATH: process.env.PATH.split(';').filter(x => !/muse/i.test(x)).join(';') }; bare.Path = bare.PATH;
 let a = await start(bare), st = await a.api('/api/state'); const pid = st.projects[0].id;
 ok(st.version === '1.8.0', 'upgraded version', st.version); ok(JSON.stringify(st.projects).includes('更新前的對話'), 'old conversation kept');
-ok(st.settings.ais.claude.mode === 'manual' && st.settings.ais.claude.role === '舊角色', 'old settings kept'); ok(st.settings.ais.muse.mode === 'auto', 'Muse on after answering Y');
+ok(st.settings.ais.claude.mode === 'manual' && st.settings.ais.claude.role === '舊角色', 'old settings kept'); ok(st.settings.ais.muse.mode === 'manual', 'the earlier Muse choice is kept');
+st = await a.api('/api/settings', { ais: { muse: { mode: 'auto' } } }); ok(st.settings.ais.muse.mode === 'auto', 'Make automatic switches Muse on');
 const info = await a.api('/api/data/info', {}); ok(info.encryption && info.encryption !== 'failed', 'data encrypted', info.encryption);
 let m = (await a.api('/api/setup/check', {})).find(x => x.id === 'muse');
 ok(m.installed && /muse-bin|muse\.(cmd|exe)/i.test(m.path), 'Muse found without PATH', path.basename(m.path)); ok(m.missingFlags.length === 0, 'all options supported', m.version); ok(m.status === 'not_logged_in', 'not signed in is detected', m.status);
