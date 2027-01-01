@@ -115,6 +115,93 @@ test('a mixed table: official program and API in one discussion; only API calls 
   assert.match(last().prompt, /不要讀寫檔案/);
 });
 
+test('another round requires confirmation for the current API call count, including the moderator', async () => {
+  const s = setup((st, store) => { st.ais.chatgpt.via = 'api'; store.keys.set('codex', GOOD); });
+  const req = { pid: s.pid, cid: s.cid, q: '問題', ids: ['claude', 'chatgpt'], mod: 'chatgpt', rounds: 1 };
+  await s.engine.start(req).done;
+  const more = { pid: s.pid, cid: s.cid, turnId: s.turn().id };
+  const n = fake.calls.length, steps = s.turn().steps.length;
+  for (const confirmedApi of [undefined, 0, 1]) {
+    assert.throws(() => s.engine.more({ ...more, confirmedApi }), e => e.code === 'confirm_api');
+  }
+  assert.deepEqual([s.turn().rounds, s.turn().steps.length, fake.calls.length], [1, steps, n]);
+  await s.engine.more({ ...more, confirmedApi: 2 }).done;
+  assert.deepEqual([s.turn().rounds, s.turn().steps.length, fake.calls.length], [2, steps + 3, n + 2]);
+});
+
+test('retrying a CLI answer also requires consent for the paid moderator, before any changes', async () => {
+  const s = setup((st, store) => { st.ais.chatgpt.via = 'api'; store.keys.set('codex', GOOD); });
+  process.env.RT_FAKE_RULES = JSON.stringify({ claude: 'fail' });
+  try {
+    await s.engine.start({ pid: s.pid, cid: s.cid, q: '重試', ids: ['claude', 'chatgpt'], mod: 'chatgpt', rounds: 1 }).done;
+  } finally { process.env.RT_FAKE_RULES = '{}'; }
+  const t = s.turn(), base = { pid: s.pid, cid: s.cid, turnId: t.id };
+  const req = { ...base, stepIds: [t.steps.find(x => x.ai === 'claude').id] };
+  const before = JSON.stringify(t), n = fake.calls.length, cli = s.cli().length;
+  assert.throws(() => s.engine.retry(req), e => e.code === 'confirm_api' && e.estimate.total === 2 && e.estimate.api === 1 && e.estimate.summary === 1);
+  assert.throws(() => s.engine.retry({ ...base, summary: true }), e => e.code === 'confirm_api' && e.estimate.total === 1);
+  assert.throws(() => s.engine.analyze({ ...base, ai: 'chatgpt' }), e => e.code === 'confirm_api');
+  assert.deepEqual([JSON.stringify(t), fake.calls.length, s.cli().length], [before, n, cli]);
+  await s.engine.retry({ ...req, confirmedApi: 1 }).done;
+  assert.deepEqual([t.status, fake.calls.length - n, s.cli().length - cli, last().round], ['done', 1, 1, 'sum']);
+  await s.engine.analyze({ ...base, ai: 'chatgpt', confirmedApi: 1 }).done;
+  assert.equal(fake.calls.length - n, 2);
+});
+
+test('a stopped turn blocks one-step actions and counts all pending calls once on retry', async () => {
+  const s = setup((st, store) => { st.ais.chatgpt.via = 'api'; store.keys.set('codex', GOOD); });
+  const t = { id: 'turn000001', q: '測試', mode: 'discuss', rounds: 2, ids: ['claude', 'chatgpt'], mod: 'chatgpt',
+    status: 'stopped', stopped: true, steps: [
+      { id: '1', kind: 'answer', ai: 'chatgpt', round: 1, status: 'ok', text: '成功' },
+      { id: '2', kind: 'answer', ai: 'claude', round: 1, status: 'stopped' },
+      { id: '3', kind: 'answer', ai: 'claude', round: 2, status: 'pending' },
+      { id: '4', kind: 'answer', ai: 'chatgpt', round: 2, status: 'pending' },
+      { id: '5', kind: 'summary', ai: 'chatgpt', status: 'pending' },
+    ] };
+  s.store.db.projects[0].chats[0].turns.push(t);
+  const base = { pid: s.pid, cid: s.cid, turnId: t.id }, before = JSON.stringify(t), n = fake.calls.length;
+  for (const fn of [() => s.engine.analyze({ ...base, ai: 'claude' }), () => s.engine.retry({ ...base, summary: true }), () => s.engine.more({ ...base, confirmedApi: 2 })]) {
+    assert.throws(fn, e => e.code === 'resume_first');
+  }
+  const retry = { ...base, stepIds: ['2', '2'] };
+  assert.throws(() => s.engine.retry({ ...retry, confirmedApi: 1 }), e => e.code === 'confirm_api' && e.estimate.api === 2 && e.estimate.total === 4);
+  assert.throws(() => s.engine.resume(base), e => e.code === 'confirm_api' && e.estimate.api === 2 && e.estimate.total === 3);
+  assert.deepEqual([JSON.stringify(t), fake.calls.length, s.cli().length], [before, n, 0]);
+  await s.engine.retry({ ...retry, confirmedApi: 2 }).done;
+  assert.deepEqual([fake.calls.length - n, s.cli().length, t.status], [2, 2, 'done']);
+});
+
+test('interrupted API answers and the pending moderator require consent together on resume', async () => {
+  const s = setup((st, store) => { st.ais.chatgpt.via = 'api'; store.keys.set('codex', GOOD); });
+  const t = { id: 'turn000001', q: '測試', mode: 'discuss', rounds: 1, ids: ['claude', 'chatgpt'], mod: 'chatgpt',
+    status: 'interrupted', steps: [
+      { id: '1', kind: 'answer', ai: 'claude', round: 1, status: 'ok', text: '成功' },
+      { id: '2', kind: 'answer', ai: 'chatgpt', round: 1, status: 'interrupted' },
+      { id: '3', kind: 'summary', ai: 'chatgpt', status: 'pending' },
+    ] };
+  s.store.db.projects[0].chats[0].turns.push(t);
+  const req = { pid: s.pid, cid: s.cid, turnId: t.id }, before = JSON.stringify(t), n = fake.calls.length;
+  assert.throws(() => s.engine.retry({ ...req, stepIds: ['2'] }), e => e.code === 'resume_first');
+  assert.throws(() => s.engine.analyze({ ...req, ai: 'claude' }), e => e.code === 'resume_first');
+  assert.throws(() => s.engine.resume(req), e => e.code === 'confirm' && e.estimate.api === 2 && e.estimate.total === 2);
+  assert.throws(() => s.engine.resume({ ...req, resend: true }), e => e.code === 'confirm_api');
+  assert.equal(JSON.stringify(t), before);
+  await s.engine.resume({ ...req, resend: true, confirmedApi: 2 }).done;
+  assert.deepEqual([fake.calls.length - n, s.cli().length, t.status], [2, 0, 'done']);
+});
+
+test('analysis on an API seat disables search even when normal answers can use the web', async () => {
+  const s = setup((st, store) => {
+    Object.assign(st.ais.chatgpt, { via: 'api', apiWeb: true });
+    store.keys.set('codex', GOOD);
+  });
+  await s.engine.start({ pid: s.pid, cid: s.cid, q: '問題', ids: ['chatgpt'], rounds: 1 }).done;
+  assert.ok(last().body.tools.length);
+  await s.engine.analyze({ pid: s.pid, cid: s.cid, turnId: s.turn().id, ai: 'chatgpt', confirmedApi: 1 }).done;
+  assert.equal(last().body.tools, undefined);
+  assert.equal(s.store.db.settings.ais.chatgpt.apiWeb, true);
+});
+
 test('API without a key stops before anything is sent', () => {
   const s = setup(st => { st.ais.claude.via = 'api'; }), n = fake.calls.length;
   assert.throws(() => s.engine.start({ pid: s.pid, cid: s.cid, q: 'x', ids: ['claude', 'chatgpt'], rounds: 1 }), e => e.code === 'nokey' && e.ai === 'claude');

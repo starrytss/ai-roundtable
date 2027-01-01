@@ -1,6 +1,6 @@
 // 輸入區：選 AI、模式、主持人，送出前一定看得到「會傳給誰、預計幾次呼叫」
-import { $, $$, S, api, esc, ai, av, col, toast, savePref, badge, P, ico, viaOf } from './core.js';
-import { MODES } from './chat.js';
+import { $, S, api, esc, ai, av, col, toast, savePref, badge, P, ico, viaOf } from './core.js';
+import { MODES, updateWelcome } from './chat.js';
 import { imageChips, clearImages, imageLabel } from './phase4.js';
 import { teamChip, teamRoles, openTeam, clearTeam } from './team.js';
 
@@ -18,7 +18,7 @@ export function req(extra = {}) {
   const p = S.pref, relay = $('#mode').value === 'relay', men = relay ? [] : mentioned(), ids = relay ? [...new Set((p.stages || []).map(x => x.ai))] : men.length ? men : p.ids;
   const mod = men.length ? (men.includes(p.mod) ? p.mod : men[0]) : $('#mod').value;
   return { pid: S.pid, cid: S.cid, q: $('#q').value.trim(), ids, mode: $('#mode').value, rounds: +$('#rounds').value, mod,
-    modOutside: men.length ? false : !!p.modOutside, include: p.include || {}, redact: p.redact ?? S.D.settings.privacy.redact,
+    modOutside: men.length ? false : !!p.modOutside, include: p.include || {}, redact: p.redact ?? S.D.settings.privacy?.redact,
     pause: !!p.pause, quote: p.quote || null, brief: p.brief || null,
     stages: relay ? p.stages || [] : undefined, roles: relay ? undefined : teamRoles() || undefined, review: p.review !== false, outputTemplate: p.outputTemplate || '', materials: p.materials || null, images: p.images || [], ...extra };
 }
@@ -44,8 +44,7 @@ export function renderComposer() {
   $('#outtpl').value = p.outputTemplate || '';
   renderOptions(solo, relay);
   // 歡迎畫面的圓桌：座位跟著這裡的選擇亮起
-  $$('[data-seat]').forEach(b => b.setAttribute('aria-pressed', p.ids.includes(b.dataset.seat)));
-  const n = $('#seatcount'); if (n) n.textContent = `${p.ids.length} 位上桌`;
+  updateWelcome();
   renderExtras(); refreshCheck();
 }
 
@@ -84,19 +83,31 @@ export function renderExtras() {
 }
 
 // 送出前檢查列：參與者、主持人、預計呼叫次數、問題（例如主持人未勾選、需要確認）
-let pvTimer = null, pvSeq = 0;
-export function refreshCheck() { clearTimeout(pvTimer); pvTimer = setTimeout(doCheck, 250); }
+let pvTimer = null, pvSeq = 0, lastPlan = '';
+const planKey = r => JSON.stringify([r.pid, r.cid, r.mode, r.ids, r.mod, r.rounds, r.stages, r.roles, r.redact]);
+export function refreshCheck() {
+  clearTimeout(pvTimer);
+  ++pvSeq;   // 輸入一改就讓上一個查詢失效，不等下一次查詢開始。
+  if (lastPlan !== planKey(req())) $('#check').textContent = '正在核對收件人與呼叫次數…';
+  pvTimer = setTimeout(checkNow, 250);
+}
 export let lastPreview = null;
-async function doCheck() {
-  const box = $('#check'), r = req({ q: $('#q').value.trim() || '（預覽）' }), seq = ++pvSeq;
-  if (!S.pid || !r.ids.length) { box.innerHTML = '<span class="warn">請至少選一個 AI</span>'; lastPreview = null; return; }
-  const pv = await api('/api/preview', r); if (seq !== pvSeq) return;
+export async function checkNow(detailed = false) {
+  clearTimeout(pvTimer);
+  const box = $('#check'), r = req(), seq = ++pvSeq, snapshot = JSON.stringify(r);
+  if (!S.pid || !r.ids.length) {
+    box.innerHTML = r.mode === 'relay' ? '<span class="warn">請先安排接力棒次</span>' : '<span class="warn">請至少選一個 AI</span>';
+    lastPreview = null; lastPlan = ''; return;
+  }
+  const pv = await api('/api/preview', { ...r, q: r.q || '（預覽）', detailed }).catch(() => ({ error: '無法載入預覽，請關閉後再試。' }));
+  if (seq !== pvSeq || snapshot !== JSON.stringify(req())) return;
   if (pv.error) { box.innerHTML = `<span class="warn">${esc(pv.error)}</span>`; lastPreview = null; return; }
-  lastPreview = pv;
+  lastPreview = pv; lastPlan = planKey(r);
   const people = pv.recipients.map(x => `<span class="rcp">${av(x.ai)}<b>${esc(x.name)}</b>${x.outside ? '<span class="mtag">只主持</span>' : ''}${x.role ? `<span class="mtag" title="${esc(x.role)}">職務：${esc(x.role.length > 14 ? x.role.slice(0, 14) + '…' : x.role)}</span>` : ''}${x.via === 'cli' && x.guarantee?.level !== 'enforced' ? badge(x.guarantee) : ''}${x.image ? `<span class="mtag ${['none', 'unknown'].includes(x.image) ? 'bad' : ''}">圖片：${imageLabel(x.image)}</span>` : ''}</span>`).join('');
-  const e = pv.estimate, men = mentioned();
-  let h = `<span>${men.length ? '只傳給（@點名）：' : '傳送給：'}</span>${people}<span class="cnt">預計 <b>${e.total}</b> 次呼叫</span>${e.manual ? `<span>手動貼上 ${e.manual} 次</span>` : ''}${e.api ? `<span class="pay">API ${e.api} 次，依用量計費</span>` : ''}`
+  const e = pv.estimate, men = mentioned(r.q), relay = r.mode === 'relay';
+  let h = `<span>${men.length && !relay ? '只傳給（@點名）：' : '傳送給：'}</span>${people}<span class="cnt">預計 <b>${e.total}</b> 次呼叫</span>${e.manual ? `<span>手動貼上 ${e.manual} 次</span>` : ''}${e.api ? `<span class="pay">API ${e.api} 次，依用量計費</span>` : ''}`
     + `<button class="lnk" data-preview>查看傳送內容</button>`;
+  if (relay && men.length) h += '<span class="warn">分工接力依棒次傳送，@ 點名不適用。</span>';
   const use = usageText(pv.recipients.filter(x => x.via === 'cli').map(x => x.ai)); if (use) h += `<span class="mtag">${use}</span>`;
   if (pv.redact) h += '<span class="mtag">送出前遮蔽敏感資訊：開啟</span>';
   if (pv.recipients.some(x => x.argvPrompt)) h += '<span class="warn">注意：有 AI 只能把提示放在命令列參數，電腦上的其他程式可能看得到。</span>';
@@ -108,6 +119,16 @@ async function doCheck() {
     h += '</span>';
   } else if (pv.modOutside) h += `<span class="warn">${esc(ai(pv.moderator).name)} 沒有參與討論，但會收到問題與最後一輪的回答來整理結論。<button class="btn" data-fixmod="in">改由已勾選的 AI 主持</button></span>`;
   box.innerHTML = h;
+  return pv;
+}
+
+// 不比較日常打字造成的問題文字差異。已按下預覽確認時則必須逐項相同。
+export function needsReview(current, previous, reviewed) {
+  if (reviewed) return JSON.stringify(reviewed) !== JSON.stringify(current);
+  if ($('#mode').value === 'relay' && mentioned().length) return true;
+  if (!previous) return current.estimate.api > 0 || current.modOutside;
+  const key = pv => JSON.stringify([pv.estimate, pv.redact, pv.recipients.map(r => [r.ai, r.name, r.roles, r.via, r.level, r.image, r.stages])]);
+  return key(previous) !== key(current);
 }
 
 // 用量：只顯示官方程式自己回報的資訊（目前只有 Claude Code 會回報 5 小時用量比例）；沒有回報的不列出來

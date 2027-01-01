@@ -57,6 +57,9 @@ test('every AI fails → failed, and the moderator is never called', async () =>
   assert.equal(s.turn().status, 'failed');
   assert.ok(!s.calls().some(c => c.round === 'sum'));
   assert.equal(s.turn().steps.find(x => x.kind === 'summary').status, 'skipped');
+  const before = JSON.stringify(s.turn());
+  assert.throws(() => s.engine.retry({ pid: s.pid, cid: s.cid, turnId: s.turn().id, summary: true }), /最後一輪沒有成功/);
+  assert.equal(JSON.stringify(s.turn()), before);
 });
 
 test('one AI fails → partial with the reason; moderator failure → partial with summary_failed', async () => {
@@ -97,6 +100,23 @@ test('retry only the summary, and retries stop at the limit', async () => {
   await t.engine.retry({ pid: t.pid, cid: t.cid, turnId: t.turn().id, stepIds: [id] }).done;
   id = t.turn().steps.find(x => x.ai === 'gemini' && !x.superseded).id;
   assert.throws(() => t.engine.retry({ pid: t.pid, cid: t.cid, turnId: t.turn().id, stepIds: [id] }), e => e.code === 'limit');
+});
+
+test('busy and rejected operations leave all step records unchanged', async () => {
+  const s = setup({ gemini: 'fail' }, st => { st.ais.chatgpt.mode = 'manual'; });
+  await s.engine.start({ pid: s.pid, cid: s.cid, q: 'x', ids: ['claude', 'gemini'], mod: 'claude', rounds: 1 }).done;
+  const t = s.turn(), base = { pid: s.pid, cid: s.cid, turnId: t.id }, before = JSON.stringify(t);
+  const retry = { ...base, stepIds: [t.steps.find(x => x.status === 'error').id] };
+  assert.throws(() => s.engine.retry({ ...retry, mod: 'chatgpt' }), e => e.code === 'moderator');
+  assert.throws(() => s.engine.retry({ ...base, stepIds: ['missing'] }), e => e.code === 'input');
+  assert.equal(JSON.stringify(t), before);
+  const busy = s.engine.start({ pid: s.pid, cid: s.cid, q: '占用', ids: ['chatgpt'] });
+  try {
+    for (const fn of [() => s.engine.retry(retry), () => s.engine.analyze({ ...base, ai: 'claude' }), () => s.engine.resume(base)]) {
+      assert.throws(fn, e => e.code === 'busy');
+      assert.equal(JSON.stringify(t), before);
+    }
+  } finally { s.engine.stop(); await busy.done; }
 });
 
 test('stop → stopped; remaining steps are not sent', async () => {

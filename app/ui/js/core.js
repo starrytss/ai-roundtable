@@ -13,7 +13,12 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;'
 
 export const S = { D: { projects: [], settings: { ais: {} }, levels: [] }, pid: localStorage.pid, cid: localStorage.cid, chat: null, run: null, offset: 0, pref: {} };
 try { S.pref = JSON.parse(localStorage.pref || '{}'); } catch {}
-export const savePref = () => { localStorage.pref = JSON.stringify(S.pref); };
+// 引文是對話內容。留在目前的輸入區，不把原文另存到瀏覽器偏好。
+export const savePref = () => {
+  const { quote, ...preferences } = S.pref;
+  localStorage.pref = JSON.stringify(preferences);
+};
+if (S.pref.quote) savePref();   // 目前視窗保留舊版暫存的引用
 
 export const AVI = { chatgpt: 'G', claude: 'C', gemini: '✦', grok: 'X', muse: 'M' };
 const BRAND = { codex: 'chatgpt', claude: 'claude', gemini: 'gemini', grok: 'grok', muse: 'muse' };   // 多加的席位用同一家的顏色

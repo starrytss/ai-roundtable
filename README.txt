@@ -1,4 +1,4 @@
-﻿AI Roundtable v1.8
+﻿AI Roundtable v1.9.0-rc.1
 ==================
 by SamEgg Lab
 English guide and source code: https://github.com/starrytss/ai-roundtable
@@ -8,11 +8,19 @@ Seat the ChatGPT, Claude, Gemini, Grok and Muse subscriptions you already have a
 Every AI runs through the official command-line tool on your computer with your own subscription. No API keys needed; if you prefer, each AI can use your own API key instead (billed by usage).
 
 [Install]
-1. Extract this folder (don't run anything from inside the zip)
+Before setup, confirm the source and compare the ZIP's SHA-256 with SHA256SUMS.txt. Stop if they differ.
+1. Extract the ZIP. Do not run the installer from within the archive.
 2. Double-click Setup.bat and choose English or 中文 first
-   - If Windows shows "Windows protected your PC", click "More info" → "Run anyway"
+   - If Windows warns about the publisher and you are unsure, cancel setup.
 3. Choose the AIs you use. Before downloading an official installer, Setup shows its URL and waits for your confirmation
 4. An "AI Roundtable" shortcut appears on your desktop. The first launch runs a connection check; click "Test" to confirm each AI really answers
+
+[New in this release candidate]
+- Pick a task on the home screen. Changing tasks keeps your draft and mentions.
+- Preview recipients and relay stages. Estimated API calls are counts, not prices.
+- Change a condition after a discussion to draft a follow-up quoting its conclusion. You choose when to send it.
+- Check speakers and source read records. Open the cited pages to verify the claims yourself.
+- Text masking does not cover images. Original image files are stored locally without encryption.
 
 [Language]
 - The interface and the prompts sent to the AIs follow the language you choose; the AIs answer in the language you ask in
@@ -26,7 +34,7 @@ Every AI runs through the official command-line tool on your computer with your 
 This tool is not an official product of OpenAI, Anthropic, Google, xAI or Meta.
 
 
-AI圓桌會議 v1.8
+AI圓桌會議 v1.9.0-rc.1
 ================
 山姆蛋實驗室 SamEgg Lab 製作
 使用說明與常見問題：https://samtss.com/tools/ai-roundtable/
@@ -35,11 +43,19 @@ AI圓桌會議 v1.8
 每個 AI 都透過你電腦上的官方命令列工具、使用你自己的訂閱帳號；也可以個別改用你自己的 API 金鑰（依用量計費）。
 
 【安裝】
+先確認來源，並核對 ZIP 檔與 SHA256SUMS.txt 的雜湊值。若不相符，請勿執行。
 1. 解壓縮這個資料夾（不要直接在壓縮檔裡執行）
 2. 雙擊 Setup.bat
-   - 如果出現「Windows 已保護您的電腦」，按「其他資訊」→「仍要執行」
+   - 若 Windows 顯示警告且你無法確認來源，請取消安裝。
 3. 依畫面選擇要使用的 AI；需要下載官方安裝程式時會先顯示網址，確認後才執行
 4. 完成後桌面會出現「AI圓桌會議」。第一次開啟會做「連線檢查」，按「測試」確認每個 AI 真的能回答
+
+【v1.9.0-rc.1 試用版】
+- 首頁選任務會保留已輸入的問題與點名。套用前可以先看分工。
+- 可逐席及逐棒檢查傳送內容。畫面估計的是呼叫次數，實際費用依各家計價。
+- 會後按「換個條件追問」，引用原結論並把新條件加入草稿，確認後再自行送出。
+- 複製或匯出接力討論會依序保留各棒成果。
+- 共識會核對發言者。網址有讀取紀錄，仍請核對原文。圖片請自行遮蔽敏感資訊。
 
 【資料會傳給誰】
 - 送出前，輸入框下方會列出這次的接收者（包含主持人）與預計呼叫次數

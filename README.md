@@ -14,20 +14,15 @@ Seat the ChatGPT, Claude, Gemini, Grok and Muse subscriptions you already have a
 
 ## Download and install
 
-1. Open the latest version on the [**Releases**](https://github.com/starrytss/ai-roundtable/releases/latest) page
+1. Open [**v1.8.0 on GitHub Releases**](https://github.com/starrytss/ai-roundtable/releases/tag/v1.8.0) for the published installer. The local v1.9.0-rc.1 build is a preview.
 2. Under **Assets** below the release notes (expand it if collapsed), click **`AI_Roundtable_Setup_v1.8.0.zip`**
    - You do **not** need `Source code (zip)` or `Source code (tar.gz)`. Those are for developers
+   - Before opening the archive, run `Get-FileHash .\AI_Roundtable_Setup_v1.8.0.zip` in PowerShell and compare the hash with `SHA256SUMS.txt` on the same release page. Stop if they differ.
 3. Right-click the downloaded zip → "Extract All". Don't run anything from inside the zip
 4. Double-click **`Setup.bat`** in the extracted folder and choose English (press Enter) or 中文
-   - If Windows shows "Windows protected your PC", click "More info" → "Run anyway"
+   - If Windows warns about the publisher and you cannot confirm the source, cancel setup.
    - Choose which AIs to use. Before downloading an official installer, Setup shows its URL and waits for your confirmation
 5. When it finishes, an "AI Roundtable" shortcut appears on your desktop. The first launch runs a connection check, where you can change the language again. Click "Test" to confirm each AI really answers
-
-**Verify the file (optional)**: every release includes `SHA256SUMS.txt`. Run this in PowerShell and compare the result with the value in that file.
-
-```powershell
-Get-FileHash .\AI_Roundtable_Setup_v1.8.0.zip
-```
 
 **Upgrading**: download the new version and run `Setup.bat` again. Your conversations and settings are kept. A v1.0 plain-text `data.json` is migrated and encrypted on first launch, and the old file is left for you to delete.
 

@@ -1,48 +1,106 @@
 // 對話框：傳送內容預覽、AI 設定與權限、連線檢查、隱私與資料、工作資料夾、專案
 import { $, S, api, esc, ai, av, toast, savePref, badge, P, when, ico, viaOf } from './core.js';
-import { req, refreshCheck, renderComposer } from './composer.js';
-import { capsHtml, loadModels, deleteSeat } from './phase4.js';
+import { req, mentioned, refreshCheck, renderComposer } from './composer.js';
+import { capsHtml, loadModels, deleteSeat, imageLabel } from './phase4.js';
 import { tr } from './i18n.js';
 
 const LABEL = { instructions: '專案說明', memory: '專案記憶', history: '先前對話摘要', skills: '技能內容（轉述給沒有安裝的 AI）', references: '參考網址', others: '其他 AI 的回答（第 2 輪起）' };
-const ROLE = { participant: '參與討論', moderator: '主持總結' };
 
 /* ---------- 這次會傳送的內容 ---------- */
-export async function openPreview(onConfirm) {
-  const dlg = $('#dlgPreview');
-  if (!dlg.open) dlg.showModal();
-  $('#pvBody').innerHTML = '<div class="shimmer"></div><div class="shimmer"></div>';
-  const pv = await api('/api/preview', req({ q: $('#q').value.trim() || '（尚未輸入問題）' }));
-  if (pv.error) { $('#pvBody').innerHTML = `<div class="notice bad">${esc(pv.error)}</div>`; return; }
-  const inc = { instructions: true, memory: true, history: true, skills: false, references: true, others: true, ...(S.pref.include || {}) };
-  const sample = pv.recipients.find(r => r.answer) || pv.recipients[0];
-  const secs = (sample.answer || sample.summary).sections;
-  const holders = key => pv.recipients.filter(r => (r.answer || r.summary).sections.some(s => s.key === key && s.included && s.sent)).map(r => esc(r.name)).join('、') || '無';
-  let h = '';
-  if (pv.problem) h += `<div class="notice bad">${esc(pv.problem.text)}</div>`;
-  h += '<label>接收者與權限</label>' + pv.recipients.map(r => `<div class="prow"><div class="hd">${av(r.ai)}<b>${esc(r.name)}</b><span class="small">${r.roles.map(x => ROLE[x]).join('、')}${r.outside ? '（未勾選參與）' : ''}</span>${r.mode === 'manual' ? '' : r.via === 'api' ? '<span class="badge partial">API 金鑰，依用量計費</span>' : badge(r.guarantee)}<span class="small">${r.mode === 'manual' ? '手動貼上' : esc((S.D.levels.find(l => l.key === r.level) || {}).label || '')}</span></div>
-      <ul class="notes">${(r.guarantee?.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}${r.missing ? `<li style="color:var(--danger)">找不到程式 ${esc(r.missing)}</li>` : ''}</ul></div>`).join('');
-  h += `<label>要附上的內容</label><div class="row2">${Object.entries(LABEL).map(([k, l]) => `<label class="sk"><input type="checkbox" data-inc="${k}" ${inc[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
-    <div class="row2"><label class="sk"><input type="checkbox" id="pvRedact" ${pv.redact ? 'checked' : ''}> 送出前遮蔽敏感資訊（Email、電話、身分證、卡號、金鑰、密碼）</label></div>`;
-  const found = [...(sample.answer?.findings || []), ...(sample.summary?.findings || [])];
-  if (found.length) h += `<div class="notice">偵測到 ${found.length} 項敏感資訊：${[...new Set(found.map(f => `${esc(f.label)}（${esc(f.preview)} → ${esc(f.placeholder || '未遮蔽')}）`))].join('、')}</div>`;
-  else if (pv.redact) h += '<div class="small">目前沒有偵測到敏感資訊（偵測是規則比對，不保證找到全部）。</div>';
-  h += `<label>第 1 輪實際內容（以 ${esc(sample.name)} 為例）</label>` + secs.map(s => `<details class="sec"><summary>${esc(s.label)}<span class="who">${s.included && (s.sent || s.key === 'question') ? `送出 ${s.sent || s.chars} 字 · 傳給：${s.key === 'question' ? pv.recipients.map(r => esc(r.name)).join('、') : holders(s.key)}` : '不附上'}</span></summary>
-      ${s.sources ? `<div class="small" style="padding:6px 12px">來源：${s.sources.map(x => `${esc(x.name)}（${esc(ai(x.from).name)}：${esc(x.file)}）`).join('、')}</div>` : ''}<pre>${esc(s.preview)}</pre></details>`).join('');
-  const om = sample.answer?.omitted || [];
-  if (om.length) h += `<div class="notice">內容預算：${om.map(o => `${esc(o.label)} ${esc(o.text)}`).join('；')}</div>`;
-  h += '<div class="small">第 2 輪起，每位參與者會收到其他 AI 上一輪的回答；主持人會收到問題與最後一輪全部回答。手動貼上的 AI 由你自己複製同樣的內容到它的網站。</div>';
-  $('#pvBody').innerHTML = h;
-  const e = pv.estimate;
-  $('#pvFoot').textContent = `預計 ${e.total} 次呼叫（自動 ${e.auto}、手動 ${e.manual}，上限 ${e.max}）。${e.note}`;
-  $('#pvSend').disabled = !!pv.problem;
-  $('#pvBody').onchange = ev => {
+let previewSeq = 0;
+
+// 同一位 AI 提案和主持時會收到不同提示。接力也依棒次分開，不以人名合併。
+function previewChoices(pv, shareAnswers) {
+  if (pv.stagePreviews) return pv.stagePreviews.map((st, i) => ({
+    seat: pv.recipients.find(r => r.ai === st.ai), payload: st.payload, label: `第 ${i + 1} 棒`, role: st.role,
+    note: !i || st.input === 'question' ? '' : st.input === 'all' ? '執行時會加入前面各棒的成果。' : '執行時會加入上一棒的成果。',
+  }));
+  return [
+    ...pv.recipients.filter(r => r.answer).map(seat => ({
+      seat, payload: seat.answer, label: pv.solo ? '單獨聊天' : '第 1 輪', role: seat.role,
+      note: pv.solo ? '' : shareAnswers
+        ? '第 2 輪起會交換上一輪的回答，可能轉述只分享給某一席的資料。主持人會收到最後一輪的回答。'
+        : '主持人仍會收到最後一輪的回答，其中可能提及只分享給某一席的資料。',
+    })),
+    ...pv.recipients.filter(r => r.summary).map(seat => ({
+      seat, payload: seat.summary, label: '主持總結', note: '主持時會加入最後一輪的回答，內容和字數可能改變。',
+    })),
+  ];
+}
+
+function previewContent({ seat: r, payload: p, note, role }, redact) {
+  const level = S.D.levels.find(l => l.key === r.level)?.label || '';
+  const sections = p.sections.map(s => {
+    if (!s.included || !s.sent) return `<div class="pv-skip small">${esc(s.label)} · <span>不附上</span></div>`;
+    const sources = s.sources?.map(x => x.title || `${x.name} (${ai(x.from).name} · ${x.file})`);
+    return `<details class="sec" ${s.key === 'question' ? 'open' : ''}><summary>${esc(s.label)}<span class="who">${s.sent} 字</span></summary>
+      ${sources?.length ? `<div class="small pv-note"><span>本機來源</span> · <span data-notr>${esc(sources.join(' · '))}</span></div>` : ''}
+      <pre>${esc(s.preview)}</pre>${s.sent > s.preview.length ? '<div class="small pv-note">這裡只顯示開頭，請展開完整提示查看全文。</div>' : ''}</details>`;
+  }).join('');
+  const masked = [...new Map(p.findings.map(f => [f.placeholder, f])).values()];
+  const maskNote = !redact ? '<div class="notice bad">已關閉遮蔽，請檢查原文。</div>' : masked.length
+    ? `<details class="small pv-note"><summary>已遮蔽 ${masked.length} 項敏感資訊</summary>
+      ${masked.map(f => `<div data-notr>${esc(f.preview)} → ${esc(f.placeholder)}</div>`).join('')}</details>`
+    : '<div class="small pv-note">目前沒有偵測到敏感資訊（偵測是規則比對，不保證找到全部）。</div>';
+  return `<div class="prow"><div class="hd">${av(r.ai)}<b data-notr>${esc(r.name)}</b>
+    ${role ? `<span data-notr>${esc(role)}</span>` : ''}${r.outside ? '<span>只主持</span>' : ''}
+    ${r.via === 'manual' ? '<span class="small">手動貼上</span>' : `${r.via === 'api' ? '<span class="badge partial">API 金鑰，依用量計費</span>' : badge(r.guarantee)}<span class="small">${esc(level)}</span>`}
+    ${r.image ? `<span class="small">圖片：<b>${esc(imageLabel(r.image))}</b></span>` : ''}</div>
+    ${r.missing ? `<div class="small">找不到程式 ${esc(r.missing)}</div>` : ''}
+    <ul class="notes">${(r.guarantee?.notes || []).map(n => `<li>${esc(n)}</li>`).join('')}</ul></div>
+    ${note ? `<div class="small pv-note">${note}</div>` : ''}
+    ${maskNote}
+    ${p.omitted.map(o => `<div class="notice">${esc(o.label)} · ${esc(o.text)}</div>`).join('')}
+    ${p.overBudget ? '<div class="notice">提示超過字數預算，可縮短問題或附件。</div>' : ''}
+    ${sections}
+    <details class="sec pv-prompt"><summary>完整提示<span class="who">${p.chars} 字</span></summary><pre>${esc(p.prompt)}</pre></details>`;
+}
+
+export async function openPreview(onConfirm, index = 0) {
+  const dlg = $('#dlgPreview'), body = $('#pvBody'), send = $('#pvSend'), seq = ++previewSeq;
+  const q = $('#q').value.trim(), focused = dlg.open && document.activeElement;
+  const restore = focused?.dataset?.inc ? `[data-inc="${focused.dataset.inc}"]` : focused?.id === 'pvRedact' ? '#pvRedact' : null;
+  send.disabled = true;
+  $('#pvFoot').textContent = '';
+  if (!dlg.open) { body.innerHTML = '<div class="shimmer"></div><div class="shimmer"></div>'; dlg.showModal(); }
+  const request = req({ q: q || tr('（尚未輸入問題）'), detailed: true });
+  const pv = await api('/api/preview', request).catch(() => ({ error: '無法載入預覽，請關閉後再試。' }));
+  if (!dlg.open || seq !== previewSeq) return;
+  if (pv.error) { body.innerHTML = `<div class="notice bad">${esc(pv.error)}</div>`; return; }
+  const inc = { instructions: true, memory: true, history: true, skills: false, references: true, others: true, ...request.include };
+  const multiRound = !pv.solo && !pv.stagePreviews && request.rounds > 1;
+  const views = previewChoices(pv, multiRound && inc.others), e = pv.estimate;
+  const options = Object.entries(LABEL).filter(([k]) => (k !== 'others' || multiRound) && (k !== 'skills' || !pv.stagePreviews));
+  body.innerHTML = `${pv.problem ? `<div class="notice bad">${esc(pv.problem.text)}</div>` : !q ? '<div class="notice">請先輸入問題</div>' : ''}
+    ${pv.stagePreviews && mentioned(q).length ? '<div class="notice">分工接力依棒次傳送，@ 點名不適用。</div>' : ''}
+    <label>要附上的內容</label><div class="row2">${options.map(([k, l]) => `<label class="sk"><input type="checkbox" data-inc="${k}" ${inc[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+    <label class="sk"><input type="checkbox" id="pvRedact" ${pv.redact ? 'checked' : ''}> 送出前遮蔽敏感資訊（Email、電話、身分證、卡號、金鑰、密碼）</label>
+    ${pv.redact && pv.recipients.some(r => r.image) ? '<div class="small">遮蔽只適用於提示文字，請自行檢查圖片中的敏感資訊。</div>' : ''}
+    <label id="pvSeats">接收者與權限</label>
+    <div class="seg pv-seats" role="group" aria-labelledby="pvSeats">${views.map((v, i) =>
+      `<button type="button" data-pv="${i}" aria-controls="pvDetail"><b data-notr>${esc(v.seat.name)}</b><span>${v.label}</span></button>`).join('')}</div>
+    <div id="pvDetail"></div>`;
+  const show = i => {
+    index = views[i] ? i : 0;
+    body.querySelectorAll('[data-pv]').forEach(b => b.setAttribute('aria-pressed', Number(b.dataset.pv) === index));
+    $('#pvDetail').innerHTML = previewContent(views[index], pv.redact);
+  };
+  show(index);
+  if (restore) body.querySelector(restore)?.focus({ preventScroll: true });
+  $('#pvFoot').innerHTML = `<span>預計 ${e.total} 次呼叫（自動 ${e.auto}、手動 ${e.manual}，上限 ${e.max}）。${esc(e.note)}</span>
+    ${e.api ? `<b class="pay">API ${e.api} 次，依用量計費</b>` : ''}`;
+  send.disabled = !!pv.problem || !q;
+  body.onclick = ev => {
+    const btn = ev.target.closest('[data-pv]');
+    if (btn) show(Number(btn.dataset.pv));
+  };
+  body.onchange = ev => {
     const k = ev.target.dataset.inc;
     if (k) (S.pref.include = S.pref.include || {})[k] = ev.target.checked;
     if (ev.target.id === 'pvRedact') S.pref.redact = ev.target.checked;
-    savePref(); refreshCheck(); openPreview(onConfirm);
+    savePref(); refreshCheck(); openPreview(onConfirm, index);
   };
-  $('#pvSend').onclick = () => { dlg.close(); onConfirm(); };
+  send.onclick = () => { dlg.close(); onConfirm(pv); };
 }
 
 /* ---------- AI 設定與權限 ---------- */
@@ -313,13 +371,22 @@ export function openAnalyze(t) {
   anTurn = t;
   const opts = t.ids.filter(i => ai(i).mode === 'auto' || ai(i).mode === 'manual');
   $('#anBody').innerHTML = `<div class="small">選一位參與過這場討論的 AI，請它只用文字整理共識、分歧與重要主張。它會收到所有 AI 的回答、總結，以及本程式記錄到的讀取網址。</div>
-    <label>負責整理的 AI</label><select class="field" id="anAi">${opts.map(i => `<option value="${i}">${esc(ai(i).name)}</option>`).join('')}</select>
-    <div class="small" style="margin-top:8px">「有讀取來源支持」只會出現在：來源網址確實有 AI 讀取過的紀錄。只附網址、沒有讀取紀錄的主張會標成「有引用但沒有讀取紀錄」。多數 AI 同意也不代表已查證。</div>`;
+    <label for="anAi">負責整理的 AI</label><select class="field" id="anAi">${opts.map(i => `<option value="${i}">${esc(ai(i).name)}</option>`).join('')}</select>
+    <div class="notice pay" id="anCost" role="status"></div>
+    <div class="small" style="margin-top:8px">AI 整理的立場請對照原文。網址有讀取紀錄，仍需確認內容是否支持主張。</div>`;
+  const showCost = () => {
+    const via = viaOf(ai($('#anAi').value));
+    $('#anCost').textContent = via === 'api' ? '會多呼叫 1 次 API，依用量計費。' : via === 'manual' ? '需要再手動貼上 1 次。' : '會多呼叫 1 次官方程式。';
+    $('#anGo').dataset.paid = via === 'api' ? '1' : '0';
+    $('#anGo').textContent = via === 'api' ? '確認使用 API 整理' : '開始整理';
+  };
+  $('#anAi').onchange = showCost;
+  showCost();
   $('#dlgAnalyze').showModal();
 }
 export function bindAnalyze(after) {
   $('#anGo').onclick = async () => {
-    const r = await api('/api/turn/analyze', { pid: S.pid, cid: S.cid, turnId: anTurn.id, ai: $('#anAi').value });
+    const r = await api('/api/turn/analyze', { pid: S.pid, cid: S.cid, turnId: anTurn.id, ai: $('#anAi').value, confirmedApi: Number($('#anGo').dataset.paid) });
     if (r.error) return toast(r.error, 4000);
     $('#dlgAnalyze').close(); after();
   };

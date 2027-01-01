@@ -1,7 +1,7 @@
 // 討論引擎：每位 AI、每一輪都是一個「步驟」，逐步存檔，可單獨重試、重開後續跑，結束時計算真實狀態
 const { uid } = require('./store');
 const { computeStatus, live, lastRound } = require('./status');
-const { buildPayload, readSources, BRIEF_FIELDS, imageMode } = require('./context');
+const { buildPayload, analysisAnswers, readSources, normUrl, BRIEF_FIELDS, imageMode } = require('./context');
 const providers = require('./providers');
 const { call } = require('./runner');
 const { classify } = require('./errors');
@@ -104,16 +104,21 @@ function createEngine({ store, skills = () => [], runCli = call, onChange = () =
     const est = estimate(n);
     const turn = { id: 'preview', lang: S().lang, q: n.q, mode: n.mode, ids: n.ids, rounds: n.rounds, steps: [], notes: [], quote: n.quote, brief: n.brief, stages: n.stages, roles: n.roles || undefined, outputTemplate: n.outputTemplate, materials: n.materials, images: pickImages(c, n.images) };
     const table = new Map(), budget = S().limits.budgetChars, sk = skills();
+    const baseFor = aiId => ({ project: p, chat: c || { turns: [] }, turn, ai: S().ais[aiId], aiId, names: names(), include: n.include, redact: n.redact, table, budget, skills: sk });
+    // 同一席能負責多棒。只有開啟明細時才逐棒組出提示，尚未產生的交接內容由介面註明。
+    const stagePreviews = n.relay && req.detailed === true ? n.stages.map(({ ai, role, input }, i) => ({
+      ai, role, input, payload: buildPayload({ ...baseFor(ai), kind: 'stage', round: i + 1 }),
+    })) : undefined;
     const per = recipients(n).map(r => {
-      const ai = S().ais[r.ai], base = { project: p, chat: c || { turns: [] }, turn, ai, aiId: r.ai, names: names(), include: n.include, redact: n.redact, table, budget, skills: sk };
-      const answer = r.roles.includes('stage') ? buildPayload({ ...base, kind: 'stage', round: n.stages.findIndex(x => x.ai === r.ai) + 1 })
+      const base = baseFor(r.ai), ai = base.ai;
+      const answer = r.roles.includes('stage') ? stagePreviews?.find(st => st.ai === r.ai).payload || buildPayload({ ...base, kind: 'stage', round: n.stages.findIndex(x => x.ai === r.ai) + 1 })
         : r.roles.includes('participant') ? buildPayload({ ...base, round: 1 }) : null;
       const summary = r.roles.includes('moderator') ? buildPayload({ ...base, kind: 'summary' }) : null;
       const inv = ai.mode === 'auto' ? providers.invocation(ai, { workdir: '.', key: keyOf(ai) }) : null;
       return { ...r, answer, summary, argvPrompt: !!inv?.argvPrompt, missing: inv?.missing || null, image: turn.images.length ? imageMode(ai) : null };
     });
     let problem = null; try { check(n, est); } catch (e) { problem = { code: e.code, text: e.message, ai: e.ai }; }
-    return { recipients: per, estimate: est, moderator: n.mod, modOutside: n.modOutside, solo: n.solo, problem, redact: n.redact };
+    return { recipients: per, stagePreviews, estimate: est, moderator: n.mod, modOutside: n.modOutside, solo: n.solo, problem, redact: n.redact };
   }
 
   // ---------- 執行 ----------
@@ -136,7 +141,7 @@ function createEngine({ store, skills = () => [], runCli = call, onChange = () =
       } else {
         const imgs = step.kind === 'analysis' ? [] : (t.images || []).map(x => ({ path: x.path, mime: x.mime }));
         if (imgs.length && imageMode(ai) === 'tool') copyImages(ctx);   // 只有需要用工具看圖的 AI 參與時，才把圖片放進工作資料夾
-        const inv = providers.invocation(step.kind === 'analysis' ? { ...ai, level: 'text' } : ai, { workdir: ctx.workdir, reduceTraffic: S().privacy.reduceTraffic, images: imgs, key: keyOf(ai), lang: t.lang });   // 查核整理只看文字，不開工具
+        const inv = providers.invocation(step.kind === 'analysis' ? { ...ai, level: 'text', apiWeb: false } : ai, { workdir: ctx.workdir, reduceTraffic: S().privacy.reduceTraffic, images: imgs, key: keyOf(ai), lang: t.lang });   // 查核整理只看文字，不開工具
         if (inv.missing) throw err('missing', `找不到程式 ${inv.missing}`);
         if (inv.missingKey) throw Object.assign(new Error('沒有金鑰'), { code: 'API', kind: 'apikey' });
         step.via = inv.api ? 'api' : 'cli';
@@ -223,6 +228,7 @@ function createEngine({ store, skills = () => [], runCli = call, onChange = () =
   }
 
   function start(req) {
+    if (active) throw err('busy', '已有討論在進行中，請等它結束或按中止');
     const n = normalize(req), est = estimate(n); check(n, est);
     const { p, c } = find(req.pid, req.cid);
     if (!c) throw err('input', '找不到對話');
@@ -238,49 +244,88 @@ function createEngine({ store, skills = () => [], runCli = call, onChange = () =
     return launch({ p, c, t });
   }
 
-  // 只重做指定步驟（失敗、中止、中斷、略過的），成功的回答保留；summary:true 只重做主持人總結
-  function retry({ pid, cid, turnId, stepIds = [], summary = false, mod, modOutside }) {
+  // launch 會處理所有待執行的步驟。只做一次的操作必須等上一批結束。
+  function checkUnfinished(t, allowPending = false) {
+    if (live(t).some(s => s.status === 'interrupted' || (!allowPending && s.status === 'pending'))) {
+      throw err('resume_first', '還有未完成的步驟，請先續跑。');
+    }
+  }
+
+  // 先估整批步驟的上限（含後續輪次、主持和手動貼上），確認前不變更任何舊步驟。
+  function estimateSteps(t, steps) {
+    // 最後一輪既沒有成功回答，也不會再嘗試時，runPending 會略過總結。
+    const last = lastRound(t);
+    const canSummarize = live(t).some(s => s.kind === 'answer' && s.round === last && s.status === 'ok' && !s.userSkipped) ||
+      steps.some(s => s.kind === 'answer' && s.round === last);
+    if (!canSummarize) steps = steps.filter(s => s.kind !== 'summary');
+    const ais = steps.map(s => S().ais[s.ai]);
+    const auto = ais.filter(a => a.mode === 'auto').length;
+    if (auto > S().limits.maxCalls) throw err('limit', '超過呼叫上限');
+    return { total: steps.length, auto, manual: steps.length - auto, api: ais.filter(a => providers.isApi(a)).length,
+      summary: steps.filter(s => s.kind === 'summary').length };
+  }
+  function checkApi(estimate, confirmedApi) {
+    if (estimate.api !== confirmedApi) throw err('confirm_api', 'API 呼叫次數有變動，請重新整理後再確認。', { estimate });
+  }
+
+  // 重試指定的回答或棒次。多人討論一併更新主持總結，先前成功的回答保留。
+  function retry({ pid, cid, turnId, stepIds = [], summary = false, mod, modOutside, confirmedApi = 0 }) {
+    if (active) throw err('busy', '已有討論在進行中，請等它結束或按中止');
     const { p, c, t } = find(pid, cid, turnId);
     if (!t) throw err('input', '找不到這次討論');
-    const max = S().limits.maxRetries + 1;
-    for (const id of stepIds) {
-      const s = t.steps.find(x => x.id === id && !x.superseded);
-      if (!s || !['answer', 'stage'].includes(s.kind) || !['error', 'stopped', 'interrupted', 'skipped'].includes(s.status)) continue;
+    checkUnfinished(t, !summary);
+    const current = live(t), max = S().limits.maxRetries + 1;
+    const retrying = current.filter(s => stepIds.includes(s.id) && ['answer', 'stage'].includes(s.kind) &&
+      !s.userSkipped && ['error', 'stopped', 'skipped'].includes(s.status));
+    if (summary ? stepIds.length || t.ids.length < 2 || t.mode === 'relay' : !retrying.length) throw err('input', '沒有可以重試的步驟');
+    for (const s of retrying) {
       if ((s.attempts || 0) >= max) throw err('limit', `${S().ais[s.ai]?.name || s.ai} 第 ${s.round} 輪已重試 ${s.attempts} 次，達到上限。`);
+    }
+    const next = retrying.map(s => ({ id: uid(), kind: s.kind, round: s.round, ai: s.ai, status: 'pending', attempts: s.attempts || 0, retryOf: s.id }));
+    let old;
+    if (t.mode !== 'relay' && t.ids.length > 1) {
+      old = current.filter(x => x.kind === 'summary').pop();
+      const m = mod || old?.ai || t.mod;
+      if (!t.ids.includes(m) && !(modOutside === true || (m === t.mod && t.modOutside))) throw err('moderator', '主持人必須是已勾選的 AI，或明確同意讓未參與的 AI 主持');
+      next.push({ id: uid(), kind: 'summary', round: null, ai: m, status: 'pending', attempts: old?.ai === m ? old.attempts || 0 : 0 });
+    }
+    const pending = current.filter(s => s.status === 'pending' && s !== old);
+    const estimate = estimateSteps(t, [...pending, ...next]);
+    if (summary && !estimate.summary) throw err('input', '最後一輪沒有成功的回答，主持人沒有內容可以整理。');
+    checkApi(estimate, confirmedApi);
+
+    for (const s of retrying) {
       s.superseded = true;
-      t.steps.push({ id: uid(), kind: s.kind, round: s.round, ai: s.ai, status: 'pending', attempts: s.attempts || 0, retryOf: s.id });
-      for (const later of live(t)) if (later.kind === 'answer' && later.round > s.round && later.status === 'ok') later.stale = true;
+      for (const later of current) if (later.kind === 'answer' && later.round > s.round && later.status === 'ok') later.stale = true;
     }
-    if ((summary || stepIds.length) && t.mode !== 'relay') {
-      if (t.ids.length > 1) {
-        const old = live(t).filter(x => x.kind === 'summary').pop();
-        let m = mod || old?.ai || t.mod;
-        if (!t.ids.includes(m) && !(modOutside === true || (m === t.mod && t.modOutside))) throw err('moderator', '主持人必須是已勾選的 AI，或明確同意讓未參與的 AI 主持');
-        if (old) old.superseded = true;
-        t.steps.push({ id: uid(), kind: 'summary', round: null, ai: m, status: 'pending', attempts: old && old.ai === m ? old.attempts || 0 : 0 });
-      }
-    }
-    if (!live(t).some(s => s.status === 'pending')) throw err('input', '沒有可以重試的步驟');
+    if (old) old.superseded = true;
+    t.steps.push(...next);
     return launch({ p, c, t });
   }
 
   // 續跑：已完成的不重送；中斷的步驟（可能已送出）要 resend:true 才會重送
-  function resume({ pid, cid, turnId, resend = false }) {
+  function resume({ pid, cid, turnId, resend = false, confirmedApi = 0 }) {
+    if (active) throw err('busy', '已有討論在進行中，請等它結束或按中止');
     const { p, c, t } = find(pid, cid, turnId);
     if (!t) throw err('input', '找不到這次討論');
-    const interrupted = live(t).filter(s => s.status === 'interrupted');
-    if (interrupted.length && !resend) throw err('confirm', `有 ${interrupted.length} 個步驟在中斷時可能已送出，重新送出會再呼叫一次。`, { steps: interrupted.map(s => ({ id: s.id, ai: s.ai, round: s.round, kind: s.kind })) });
+    const pending = live(t).filter(s => s.status === 'pending' || s.status === 'interrupted');
+    if (!pending.length) throw err('input', '沒有需要續跑的步驟');
+    const interrupted = pending.filter(s => s.status === 'interrupted'), estimate = estimateSteps(t, pending);
+    if (interrupted.length && !resend) throw err('confirm', `有 ${interrupted.length} 個步驟在中斷時可能已送出，重新送出會再呼叫一次。`, { estimate, steps: interrupted.map(s => ({ id: s.id, ai: s.ai, round: s.round, kind: s.kind })) });
+    checkApi(estimate, confirmedApi);
     for (const s of interrupted) { s.superseded = true; t.steps.push({ id: uid(), kind: s.kind, round: s.round, ai: s.ai, status: 'pending', attempts: s.attempts || 0, retryOf: s.id }); }
-    if (!live(t).some(s => s.status === 'pending')) throw err('input', '沒有需要續跑的步驟');
     return launch({ p, c, t });
   }
 
   // 再討論一輪：新增一輪回答並重做總結
-  function more({ pid, cid, turnId }) {
+  function more({ pid, cid, turnId, confirmedApi = 0 }) {
+    if (active) throw err('busy', '已有討論在進行中，請等它結束或按中止');
     const { p, c, t } = find(pid, cid, turnId);
     if (!t || t.ids.length < 2 || t.mode === 'relay') throw err('input', '只有多個 AI 的討論才能再加一輪（分工接力請用退回修改或建立分支）');
+    checkUnfinished(t);
     const est = estimate({ ...t, solo: false, rounds: 1 });
     if (est.auto > S().limits.maxCalls) throw err('limit', '超過呼叫上限');
+    if (est.api !== confirmedApi) throw err('confirm_api', 'API 呼叫次數有變動，請重新整理後再確認。');
     t.rounds += 1;
     for (const id of t.ids) t.steps.push({ id: uid(), kind: 'answer', round: t.rounds, ai: id, status: 'pending', attempts: 0 });
     const old = live(t).filter(x => x.kind === 'summary').pop(); if (old) old.superseded = true;
@@ -327,14 +372,17 @@ function createEngine({ store, skills = () => [], runCli = call, onChange = () =
     }
   }
 
-  // 共識、分歧與證據整理：由指定的 AI 只讀文字整理成 JSON，本程式再用實際讀取紀錄核對「有來源支持」
-  function analyze({ pid, cid, turnId, ai, allowOutside = false }) {
+  // 共識、分歧與證據整理：程式只核對發言席位與讀取網址，無法判斷內容是否屬實。
+  function analyze({ pid, cid, turnId, ai, allowOutside = false, confirmedApi = 0 }) {
+    if (active) throw err('busy', '已有討論在進行中，請等它結束或按中止');
     const { p, c, t } = find(pid, cid, turnId);
     if (!t) throw err('input', '找不到這次討論');
+    checkUnfinished(t);
     if (!S().ais[ai]) throw err('input', '請選擇負責整理的 AI');
     if (!t.ids.includes(ai) && !allowOutside) throw err('moderator', `${S().ais[ai].name} 沒有參與這場討論，整理時會收到所有 AI 的發言。請改選參與者，或明確同意。`, { ai });
     if (providers.needsAck(S().ais[ai])) throw err('ack', `${S().ais[ai].name} 需要先在 AI 設定確認權限風險`, { ai });
-    if (!live(t).some(s => s.kind === 'answer' && s.status === 'ok')) throw err('input', '還沒有成功的回答可以整理');
+    if (!analysisAnswers(t).length) throw err('input', '還沒有成功的回答可以整理');
+    checkApi(estimateSteps(t, [{ ai, kind: 'analysis' }]), confirmedApi);
     const old = live(t).find(s => s.kind === 'analysis'); if (old) old.superseded = true;
     t.steps.push({ id: uid(), kind: 'analysis', round: null, ai, status: 'pending', attempts: 0 });
     return launch({ p, c, t });
@@ -363,25 +411,73 @@ function createEngine({ store, skills = () => [], runCli = call, onChange = () =
   return { preview, start, retry, resume, more, stop, manual, state, intervene, analyze, recipients: req => recipients(normalize(req)), get busy() { return !!active; } };
 }
 
-// 解析整理結果；「有來源支持」必須至少有一個來源真的出現在 CLI 讀取紀錄裡，否則降為「有引用、無讀取紀錄」
+// 新提示使用 id:代號。舊提示可能回傳名稱或代號，遇到同名、缺席或沒有有效回答時不猜測。
+function analysisSeats(turn, names, warnings) {
+  const speakers = new Set(analysisAnswers(turn).map(s => s.ai));
+  const seats = new Set([...(turn.ids || []), ...(turn.steps || []).map(s => s.ai).filter(Boolean)]);
+  const aliases = new Map(), name = id => names[id]?.trim() || id;
+  for (const id of seats) {
+    for (const key of [id.toLowerCase(), name(id).toLowerCase()]) {
+      if (!aliases.has(key)) aliases.set(key, new Set());
+      aliases.get(key).add(id);
+    }
+  }
+  const resolve = value => {
+    const ref = typeof value === 'string' ? value.trim() : '';
+    const ids = aliases.get(ref.toLowerCase());
+    const id = ref.startsWith('id:') ? ref.slice(3) : ids?.size === 1 ? [...ids][0] : null;
+    if (id && speakers.has(id)) return id;
+    warnings.add('已排除無法辨認、同名未標明代號，或未成功發言的席位。');
+    return null;
+  };
+  const label = id => aliases.get(name(id).toLowerCase()).size > 1 ? `${name(id)} (${id})` : name(id);
+  return { resolve, label };
+}
+
+// supported 是整理員的判斷。即使核對到網址，介面也只標示讀取紀錄。
 const CLAIM = ['supported', 'inference', 'conflict', 'unverified'];
 function parseAnalysis(text, turn, names = {}) {
   const raw = (String(text).match(/```(?:json)?\s*([\s\S]*?)```/) || [])[1] || String(text);
   let j; try { j = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return { error: '整理結果不是有效的 JSON，請看原文。', raw: String(text).slice(0, 4000) }; }
-  const read = new Set(readSources(turn).map(x => normUrl(x.url))), arr = v => (Array.isArray(v) ? v : []), str = v => String(v ?? '').slice(0, 1000);
-  const claims = arr(j.claims).slice(0, 40).map(c => {
-    const sources = arr(c.sources).map(str).filter(u => /^https?:\/\//.test(u)).slice(0, 8);
+  const arr = v => Array.isArray(v) ? v : [], str = v => typeof v === 'string' ? v.trim().slice(0, 1000) : '';
+  const warnings = new Set(), { resolve, label } = analysisSeats(turn, names, warnings);
+  const bySeats = by => [...new Set(arr(by).map(resolve).filter(Boolean))].map(label);
+  const multiple = items => {
+    if (items.length >= 2) return true;
+    warnings.add('共識或分歧若無法對應到至少兩個不同席位，就不列出。');
+    return false;
+  };
+  const consensus = [], disagreements = [];
+  for (const x of arr(j.consensus).slice(0, 30)) {
+    const point = str(x?.point), by = bySeats(x?.by);
+    if (point && multiple(by)) consensus.push({ point, by, reason: str(x.reason) });
+  }
+  for (const x of arr(j.disagreements).slice(0, 30)) {
+    const point = str(x?.point), positions = new Map();
+    for (const p of arr(x?.positions)) {
+      const id = resolve(p?.by), stance = str(p?.stance);
+      if (id && stance && !positions.has(id)) positions.set(id, { by: label(id), stance, reason: str(p.reason) });
+    }
+    const rows = [...positions.values()];
+    if (point && multiple(rows)) disagreements.push({ point, positions: rows });
+  }
+  const records = readSources(turn), read = new Set(records.map(x => normUrl(x.url)));
+  const claims = arr(j.claims).slice(0, 40).filter(c => str(c?.claim)).map(c => {
+    const by = bySeats(c.by);
+    const sources = [...new Set(arr(c.sources).filter(u => typeof u === 'string' && u.length <= 1000).map(str).filter(normUrl))].slice(0, 8);
     const readHits = sources.filter(u => read.has(normUrl(u)));
     let status = CLAIM.includes(c.status) ? c.status : 'unverified', check = '';
-    if (status === 'supported' && !readHits.length) { status = 'cited'; check = sources.length ? '有引用網址，但本程式沒有看到任何 AI 讀取這些網址的紀錄' : '沒有附來源'; }
-    return { claim: str(c.claim), by: arr(c.by).map(str).slice(0, 6), sources, readHits, status, note: str(c.note), check };
+    if (status === 'supported' && !readHits.length) {
+      status = sources.length ? 'cited' : 'unverified';
+      check = sources.length ? '有引用網址，但本程式沒有看到任何 AI 讀取這些網址的紀錄' : '沒有附來源';
+    }
+    if (!by.length) { status = 'unverified'; check = '找不到這項主張的發言者，請核對原文。'; }
+    return { claim: str(c.claim), by, sources, readHits, status, note: str(c.note), check };
   });
   return {
-    consensus: arr(j.consensus).slice(0, 30).map(x => ({ point: str(x.point), by: arr(x.by).map(str).slice(0, 6), reason: str(x.reason) })),
-    disagreements: arr(j.disagreements).slice(0, 30).map(x => ({ point: str(x.point), positions: arr(x.positions).slice(0, 6).map(y => ({ by: str(y.by), stance: str(y.stance), reason: str(y.reason) })) })),
-    claims, toVerify: arr(j.toVerify).map(str).slice(0, 30), toDecide: arr(j.toDecide).map(str).slice(0, 30), sources: readSources(turn), at: Date.now(),
+    consensus, disagreements, claims, warnings: [...warnings], sources: records, at: Date.now(),
+    toVerify: arr(j.toVerify).slice(0, 30).map(str).filter(Boolean), toDecide: arr(j.toDecide).slice(0, 30).map(str).filter(Boolean),
   };
 }
-const normUrl = u => { try { const x = new URL(u); return (x.host + x.pathname).replace(/\/$/, '').toLowerCase(); } catch { return String(u); } };
 
 module.exports = { createEngine, parseAnalysis, novelty };

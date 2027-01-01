@@ -67,6 +67,26 @@ test('redaction masks secrets in every sent section with stable placeholders', (
   assert.ok(p.sections.find(s => s.key === 'question').preview.includes('〔已遮蔽'));
 });
 
+test('redaction covers custom roles, team directions, relay tasks and acceptance criteria', () => {
+  const args = { ...base(), round: 1, redact: true };
+  args.ai.role = 'Contact alice@example.com';
+  args.turn.q = 'Contact alice@example.com';
+  const role = buildPayload(args);
+  assert.doesNotMatch(role.prompt, /alice@example/);
+  assert.equal(role.findings.length, 2);
+  assert.equal(role.findings[0].placeholder, role.findings[1].placeholder);
+  args.turn.roles = { claude: 'Call 0912-345-678', gemini: 'Write to sam@example.com' };
+  assert.doesNotMatch(buildPayload(args).prompt, /0912-345-678/);
+  assert.doesNotMatch(buildPayload({ ...args, kind: 'summary' }).prompt, /0912-345-678|sam@example/);
+  args.turn.mode = 'relay';
+  args.turn.stages = [{ role: 'Contact sam@example.com', task: 'Phone 0912-345-678', accept: 'Copy bob@example.com' }];
+  args.kind = 'stage';
+  const stage = buildPayload(args);
+  assert.doesNotMatch(stage.prompt, /@example|0912-345-678/);
+  assert.equal(stage.findings.length, 5);
+  assert.match(buildPayload({ ...args, redact: false }).prompt, /sam@example.com[\s\S]+0912-345-678[\s\S]+bob@example.com/);
+});
+
 test('detectors validate checksums and avoid obvious false positives', () => {
   assert.equal(detect('A123456789').length, 1);
   assert.equal(detect('A123456788').length, 0);

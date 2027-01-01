@@ -20,14 +20,28 @@ function pick(input = {}) {
 
 function createParser(kind) {
   let buf = '', final = null, error = null, usage = null, rateLimit = null, texts = [];
+  // Claude 可能同時開啟多個網頁，只有對應的 tool_result 成功才記下讀取網址。
+  const pendingReads = new Map();
   const handlers = {
     claude(j, out) {
       if (j.type === 'assistant') for (const c of j.message?.content || []) {
-        if (c.type === 'tool_use') out.push({ type: 'tool', phase: 'start', name: c.name, kind: TOOL_LABEL(c.name), ...pick(c.input) });
+        if (c.type === 'tool_use') {
+          const ev = { type: 'tool', phase: 'start', name: c.name, kind: TOOL_LABEL(c.name), ...pick(c.input) };
+          if (ev.kind === 'web' && ev.url) {
+            if (c.id && ev.url.length < 500) pendingReads.set(c.id, { name: ev.name, kind: ev.kind, url: ev.url });
+            delete ev.url;
+          }
+          out.push(ev);
+        }
         else if (c.type === 'text' && c.text) { texts.push(c.text); out.push({ type: 'text' }); }
         else if (c.type === 'thinking') out.push({ type: 'thinking' });
       }
-      else if (j.type === 'user') for (const c of j.message?.content || []) { if (c.type === 'tool_result') out.push({ type: 'tool', phase: 'end', error: !!c.is_error }); }
+      else if (j.type === 'user') for (const c of j.message?.content || []) {
+        if (c.type !== 'tool_result') continue;
+        const read = pendingReads.get(c.tool_use_id);
+        pendingReads.delete(c.tool_use_id);
+        out.push({ type: 'tool', phase: 'end', error: !!c.is_error, ...(!c.is_error && read) });
+      }
       else if (j.type === 'rate_limit_event') { rateLimit = j.rate_limit_info; out.push({ type: 'ratelimit', info: rateLimit }); }
       else if (j.type === 'result') {
         usage = j.usage || null;

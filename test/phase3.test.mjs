@@ -40,6 +40,26 @@ const STAGES = [
   { role: '風險審查', ai: 'claude', task: '找風險', accept: '列等級', input: 'all' },
 ];
 
+test('detailed relay preview separates repeated seats, selected materials, masking and omissions', () => {
+  const s = setup();
+  s.p.materials = [{ id: 'a', title: 'A', kind: 'text', text: 'Claude only abc@example.org ' + 'x'.repeat(9000), share: ['claude'] }];
+  s.store.db.settings.limits.budgetChars = 4000;
+  const req = { pid: s.pid, cid: s.cid, q: '計畫', mode: 'relay', stages: STAGES, redact: true };
+  assert.equal(s.engine.preview(req).stagePreviews, undefined);
+  const pv = s.engine.preview({ ...req, detailed: true });
+  const [first, second, third] = pv.stagePreviews;
+  assert.deepEqual(pv.stagePreviews.map(x => x.ai), ['claude', 'chatgpt', 'claude']);
+  assert.match(first.payload.prompt, /你負責「資料研究」/);
+  assert.match(third.payload.prompt, /你負責「風險審查」/);
+  assert.match(first.payload.prompt, /Claude only 〔已遮蔽/);
+  assert.doesNotMatch(first.payload.prompt, /abc@example/);
+  assert.equal(first.payload.findings.length, 1);
+  assert.equal(first.payload.omitted[0].key, 'materials');
+  assert.doesNotMatch(second.payload.prompt, /Claude only/);
+  assert.deepEqual(second.payload.findings, []);
+  assert.equal(s.calls().length, 0);
+});
+
 test('relay: stages run in order, each gets only its hand-off, review pauses, revise reruns one stage with feedback', async () => {
   const s = setup();
   const go = (action, note) => s.engine.intervene({ pid: s.pid, cid: s.cid, turnId: s.turn().id, action, note }).done;

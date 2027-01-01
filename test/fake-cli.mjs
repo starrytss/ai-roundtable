@@ -39,8 +39,8 @@ function emit(text) {
     out({ type: 'system', subtype: 'init', tools: [] });
     out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebSearch', input: { query: 'fake query' } }] } });
     out({ type: 'user', message: { content: [{ type: 'tool_result' }] } });
-    out({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'WebFetch', input: { url: 'https://example.com/read' } }] } });
-    out({ type: 'user', message: { content: [{ type: 'tool_result' }] } });
+    out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'fetch1', name: 'WebFetch', input: { url: 'https://example.com/read' } }] } });
+    out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'fetch1' }] } });
     out({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
     out({ type: 'result', subtype: 'success', result: text, usage: { output_tokens: 5 } });
   } else if (provider === 'codex') {
@@ -58,4 +58,13 @@ function emit(text) {
 }
 
 // 查核整理的模擬回覆：一個主張有讀取紀錄、一個只有引用網址、一個是推論
-const ANALYSIS = '整理如下\n```json\n' + JSON.stringify({ consensus: [{ point: '都建議 A', by: ['Claude', 'Gemini'], reason: '成本低' }], disagreements: [{ point: '時程', positions: [{ by: 'Claude', stance: '一個月', reason: '' }, { by: 'Gemini', stance: '兩個月', reason: '' }] }], claims: [{ claim: '有讀取來源的主張', sources: ['https://example.com/read'], status: 'supported' }, { claim: '只有引用的主張', sources: ['https://example.com/unread'], status: 'supported' }, { claim: '推論', status: 'inference' }], toVerify: ['價格'], toDecide: ['選 A 或 B'] }) + '\n```';
+const ANALYSIS = '整理如下\n```json\n' + JSON.stringify({
+  consensus: [{ point: '都建議 A', by: ['Claude', 'Gemini'], reason: '成本低' }],
+  disagreements: [{ point: '時程', positions: [{ by: 'Claude', stance: '一個月', reason: '' }, { by: 'Gemini', stance: '兩個月', reason: '' }] }],
+  claims: [
+    { claim: '有讀取來源的主張', by: ['id:claude'], sources: ['https://example.com/read'], status: 'supported' },
+    { claim: '只有引用的主張', by: ['id:gemini'], sources: ['https://example.com/unread'], status: 'supported' },
+    { claim: '推論', by: ['Claude'], status: 'inference' },
+  ],
+  toVerify: ['價格'], toDecide: ['選 A 或 B'],
+}) + '\n```';

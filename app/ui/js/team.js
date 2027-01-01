@@ -14,8 +14,12 @@ export function teamChip() {
 }
 
 let draft = null;
-export function openTeam() {
-  const roles = teamRoles() || {};
+export function openTeam(suggestions = {}) {
+  // 預覽只替已選席位補空白職務，不蓋過這個對話或 AI 設定裡的自訂角色。
+  const roles = { ...(teamRoles() || {}) };
+  for (const [id, text] of Object.entries(suggestions)) {
+    if (!roles[id] && !ai(id).role) roles[id] = text;
+  }
   draft = { ids: [...(S.pref.ids || [])], roles: { ...roles }, mod: S.pref.mod };
   renderTeam();
   if (!$('#dlgTeam').open) $('#dlgTeam').showModal();

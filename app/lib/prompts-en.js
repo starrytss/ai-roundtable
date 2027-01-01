@@ -35,10 +35,11 @@ const EN = {
   briefHead: '\n\n[Task brief]\n', colon: ': ', list: ', ',
   briefMissing: list => `\n\n[Missing information] The user hasn't provided: ${list}. At the start of your answer, list all the assumptions or missing information you need in one place, then continue answering under those assumptions instead of only asking questions.`,
   analysisTask: `You are the fact checker. Based on the AIs' answers above and the "sources actually read", output only one \`\`\`json code block in this format:
-{"consensus":[{"point":"what they agree on","by":["AI name"],"reason":"why"}],
- "disagreements":[{"point":"topic","positions":[{"by":"AI name","stance":"position","reason":"why"}]}],
- "claims":[{"claim":"an important factual claim","by":["AI name"],"sources":["URL"],"status":"supported|inference|conflict|unverified","note":"explanation"}],
+{"consensus":[{"point":"what they agree on","by":["id:seat"],"reason":"why"}],
+ "disagreements":[{"point":"topic","positions":[{"by":"id:seat","stance":"position","reason":"why"}]}],
+ "claims":[{"claim":"an important factual claim","by":["id:seat"],"sources":["URL"],"status":"supported|inference|conflict|unverified","note":"explanation"}],
  "toVerify":["what still needs verifying"],"toDecide":["what the user needs to decide"]}
+For by, copy each id:seat token from the speaker heading exactly. Include only seats that explicitly expressed the position. Use the latest answer from each seat. Exclude the moderator summary. Each agreement or disagreement requires at least two distinct seats. Keep the full URL path and query string.
 Rules: use supported only when the source URL is in the list of sources actually read and its content supports the claim; use unverified for a URL with no read record; inference for the AI's own reasoning; conflict when sources contradict each other. Agreement among most AIs is not verification. Do not add claims that are not in the answers.`,
   material: m => m.kind === 'url' ? `[${m.title}] URL: ${m.url}${m.text ? '\n' + m.text : ''}` : `[${m.title}]${m.fileName ? ` (the file is also in the work folder at materials/${m.fileName})` : ''}\n${m.text || ''}`,
   memLine: m => `- ${m.text}${m.date ? ` (${m.date})` : ''}`,

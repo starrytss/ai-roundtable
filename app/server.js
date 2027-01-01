@@ -51,7 +51,7 @@ const defaultBriefs = lang => lang === 'en' ? EN.briefs() : [
   { name: '供應商比較', fields: { goal: '', audience: '', budget: '', timeline: '', constraints: '', format: '比較表：價格、條件、風險，最後給建議' }, ask: ['goal', 'budget', 'constraints'] },
 ];
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0-rc.1';
 const ROOT = path.resolve(__dirname, '..'), UI = path.join(__dirname, 'ui');
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const APP = process.argv.includes('--app');
@@ -154,7 +154,7 @@ async function main({ port = Number(arg('--port', 3456)), dataDir = arg('--data-
       const out = await route(url, b, p);
       return send(res, 200, out === undefined ? { ok: true } : out);
     } catch (e) {
-      return send(res, 200, { error: e.message, code: e.code, ai: e.ai, steps: e.steps });
+      return send(res, 200, { error: e.message, code: e.code, ai: e.ai, steps: e.steps, estimate: e.estimate });
     }
   });
 

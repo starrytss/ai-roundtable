@@ -34,10 +34,11 @@ const MEM_LABEL = { preference: '使用者偏好', decision: '已確認的決策
 // 任務簡報：使用者填的欄位放進問題區；沒填的欄位集中列出，請 AI 在開頭一次說明假設，不要各自追問
 const BRIEF_FIELDS = [['goal', '目標'], ['audience', '對象'], ['budget', '預算'], ['timeline', '時程'], ['constraints', '必須保留的條件'], ['format', '希望產出的格式']];
 const ANALYSIS_TASK = `你是查核整理員。請根據上面各 AI 的發言與「實際讀取過的來源」，只輸出一個 \`\`\`json 程式碼區塊，格式如下：
-{"consensus":[{"point":"共識內容","by":["AI 名稱"],"reason":"理由"}],
- "disagreements":[{"point":"分歧主題","positions":[{"by":"AI 名稱","stance":"立場","reason":"理由"}]}],
- "claims":[{"claim":"重要的事實主張","by":["AI 名稱"],"sources":["網址"],"status":"supported|inference|conflict|unverified","note":"說明"}],
+{"consensus":[{"point":"共識內容","by":["id:席位代號"],"reason":"理由"}],
+ "disagreements":[{"point":"分歧主題","positions":[{"by":"id:席位代號","stance":"立場","reason":"理由"}]}],
+ "claims":[{"claim":"重要的事實主張","by":["id:席位代號"],"sources":["網址"],"status":"supported|inference|conflict|unverified","note":"說明"}],
  "toVerify":["還需要查證的事"],"toDecide":["需要使用者決定的事"]}
+by 只填發言標題中的 id:代號，逐字複製，僅列出明確表達該立場的席位。以各席位最後一次發言為準，主持人總結不算發言。共識、分歧各需至少兩個不同席位。保留網址的完整路徑與查詢參數。
 規則：supported 只能用在「來源網址出現在實際讀取過的來源清單，而且內容支持這個主張」；只附網址但沒有讀取紀錄的用 unverified；AI 自己推論的用 inference；來源互相矛盾的用 conflict。多數 AI 同意不代表已查證。不要加入發言裡沒有的主張。`;
 
 const ZH = {
@@ -117,14 +118,42 @@ function briefText(b, T = ZH) {
   if (missing.length) s += T.briefMissing(missing.map(k => T.briefFields[k]).join(T.list));
   return s;
 }
-// 從 CLI 工具事件整理「實際讀取過」的網址（搜尋關鍵字不算讀取）
+// 給整理員的發言、回傳後可核對的席位與讀取紀錄，使用同一組有效回答。
+function analysisAnswers(turn) {
+  return (turn.steps || []).filter(s => s.kind === 'answer' && s.status === 'ok' && !s.superseded && !s.userSkipped &&
+    !s.stale && s.ai && (!turn.ids || turn.ids.includes(s.ai)) && typeof s.text === 'string' && s.text.trim());
+}
+
+// 主機名稱不分大小寫。路徑、通訊協定、查詢參數及尾端斜線都可能指向不同網頁。
+function normUrl(url) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || /[\s\\]/.test(url)) return '';
+  try {
+    const parsed = new URL(url);
+    if (parsed.username || parsed.password) return '';
+    parsed.hash = '';
+    return parsed.href;
+  } catch { return ''; }
+}
+
+// 只採計完成的網頁讀取，排除搜尋、錯誤與整理員自己產生的事件。
 function readSources(turn) {
   const out = [], seen = new Set();
-  for (const s of turn.steps || []) {
-    if (s.superseded || s.status !== 'ok') continue;
-    for (const e of s.events || []) {
-      if (!e.url || !['web', 'read'].includes(e.kind) || seen.has(e.url)) continue;
-      seen.add(e.url); out.push({ url: e.url, ai: s.ai, at: (s.startedAt || 0) + (e.t || 0), stepId: s.id });
+  const summaries = (turn.steps || []).filter(s => s.kind === 'summary' && !s.superseded && s.status === 'ok');
+  for (const s of [...analysisAnswers(turn), ...summaries]) {
+    const events = s.events || [];
+    let pending = 0;
+    for (const [i, e] of events.entries()) {
+      // 舊版 Claude 只在開始事件附網址。僅有一個待完成工具且下一筆明確成功時才能配對。
+      const next = events[i + 1];
+      if (e.phase === 'start') {
+        pending++;
+        if (pending !== 1 || e.name !== 'WebFetch' || next?.phase !== 'end' || next.name || next.error !== false) continue;
+      } else if (e.phase === 'end' && pending) pending--;
+      // CLI 與 API 最多保存 500 字，不能把截斷的網址當成完整來源。
+      if (e.error || !['web', 'read'].includes(e.kind) || !e.url || e.url.length >= 500) continue;
+      const key = normUrl(e.url);
+      if (!key || seen.has(key)) continue;
+      seen.add(key); out.push({ url: e.url, ai: s.ai, at: (s.startedAt || 0) + (e.t || 0), stepId: s.id });
     }
   }
   return out;
@@ -175,8 +204,8 @@ function buildPayload({ project, chat, turn, ai, aiId, names = {}, round, kind =
   if (turn.quote?.text) add('quote', T.quote(name(turn.quote.ai), turn.quote.round, turn.quote.text), { required: true, included: true, label: T.quoteLabel });
   if (kind === 'summary') add('others', ok(lastRound(turn)).map(s => T.speaker(tag(s.ai)) + s.text).join('\n\n'), { required: true, included: true });
   else if (kind === 'analysis') {
-    const all = [...new Set((turn.steps || []).filter(s => s.kind === 'answer' && s.status === 'ok' && !s.superseded).map(s => s.round))].sort((a, b) => a - b);
-    const txt = all.map(r => T.roundHead(r) + ok(r).map(s => T.speaker(tag(s.ai)) + s.text).join('\n\n')).join('\n\n');
+    const answers = analysisAnswers(turn), all = [...new Set(answers.map(s => s.round))].sort((a, b) => a - b);
+    const txt = all.map(r => T.roundHead(r) + answers.filter(s => s.round === r).map(s => T.speaker(`id:${s.ai} | ${tag(s.ai)}`) + s.text).join('\n\n')).join('\n\n');
     const sum = (turn.steps || []).filter(s => s.kind === 'summary' && s.status === 'ok' && !s.superseded).pop();
     add('others', txt + (sum ? T.summaryHead(name(sum.ai)) + sum.text : ''), { required: true, included: true });
     add('sources', readSources(turn).map(x => T.sourceLine(x.url, name(x.ai))).join('\n') || T.noSources, { required: true, included: true, label: T.sourcesLabel });
@@ -218,10 +247,11 @@ function buildPayload({ project, chat, turn, ai, aiId, names = {}, round, kind =
   // 遮蔽：所有實際送出的文字都經過同一張代號表
   let findings = [];
   const clean = t => { if (!redact) return t; const r = mask(t, table); findings = findings.concat(r.findings); return r.text; };
-  const qClean = clean(question);
+  // 自訂角色、各席職務、接力任務與驗收條件都可能含個資，也要套用相同代號。
+  const qClean = clean(question), safeHead = clean(head), safeTail = clean(tail);
 
   // 預算：問題、規則、任務一定完整；其餘依優先順序放入，放不下的保留頭尾或只留最近的
-  let room = budget - head.length - qClean.length - tail.length - 200;
+  let room = budget - safeHead.length - qClean.length - safeTail.length - 200;
   const order = ['quote', 'revision', 'handoff', 'mine', 'others', 'sources', 'instructions', 'materials', 'memory', 'history', 'references', 'skills'];
   const parts = {};
   for (const key of order) {
@@ -242,7 +272,7 @@ function buildPayload({ project, chat, turn, ai, aiId, names = {}, round, kind =
   }
 
   const B = T.blk, fence = T.fence;
-  const blocks = [head];
+  const blocks = [safeHead];
   if (parts.instructions) blocks.push(B.instructions + parts.instructions);
   if (parts.memory) blocks.push(B.memory + parts.memory);
   if (parts.history) blocks.push(B.history + parts.history);
@@ -255,11 +285,11 @@ function buildPayload({ project, chat, turn, ai, aiId, names = {}, round, kind =
   if (parts.others) blocks.push(`${B.others(kind)}${T.untrusted}\n${fence(parts.others)}`);
   if (parts.sources) blocks.push(B.sources + parts.sources);
   if (parts.mine) blocks.push(B.mine + parts.mine);
-  blocks.push(qClean, tail);
+  blocks.push(qClean, safeTail);
   const prompt = blocks.join('\n\n');
   sections.unshift({ key: 'question', label: T.sectionLabel.question, text: question, sentText: qClean, included: true, required: true, chars: question.length, sent: qClean.length });
   // preview 顯示實際送出的文字（遮蔽與省略之後）；沒附上的項目顯示原文開頭讓使用者決定
   return { prompt, sections: sections.map(({ text, sentText, ...s }) => ({ ...s, sent: s.sent || 0, preview: (sentText ?? text).slice(0, 2000) })), findings, omitted, chars: prompt.length, overBudget: prompt.length > budget };
 }
 
-module.exports = { imageMode, buildPayload, MODES, DEFAULT_INCLUDE, SECTION_LABEL, squeeze, readSources, briefText, BRIEF_FIELDS, MEM_LABEL, promptsFor };
+module.exports = { imageMode, buildPayload, MODES, DEFAULT_INCLUDE, SECTION_LABEL, squeeze, analysisAnswers, readSources, normUrl, briefText, BRIEF_FIELDS, MEM_LABEL, promptsFor };

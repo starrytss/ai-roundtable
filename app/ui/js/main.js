@@ -1,8 +1,9 @@
 import { $, S, api, esc, ai, toast, copy, savePref, when, secs, P, tokenParam, STATUS } from './core.js';
-import { renderChat, chatMarkdown, texts, toggleExpand, rememberToggle, MODES } from './chat.js';
-import { renderComposer, bindComposer, toggleAI, autosize, refreshCheck, req, lastPreview, renderHL, renderExtras } from './composer.js';
+import { md } from './md.js';
+import { renderChat, chatMarkdown, texts, toggleExpand, rememberToggle, MODES, suggestedRoles } from './chat.js';
+import { renderComposer, bindComposer, toggleAI, autosize, refreshCheck, checkNow, needsReview, req, lastPreview, renderHL, renderExtras } from './composer.js';
 import { bindImages, addToQueue, renderQueueCount, openQueue, bindQueue, openSearch, bindSearch, renderTags, editTags, toggleFavorite, openAnon, bindAnon, addSeat } from './phase4.js';
-import { bindTeam } from './team.js';
+import { bindTeam, openTeam } from './team.js';
 import { startI18n, tr } from './i18n.js';
 import { openRelay, bindRelay, openMaterials, bindMaterials, openOutput, bindOutput, openFiles, bindFiles, openDiff, bindDiff, branchFrom } from './phase3.js';
 import { openPreview, openAISettings, saveAI, openSetup, bindSetup, openData, bindData, bindProject, openBrief, bindBrief, openMem, bindMem, openAnalyze, bindAnalyze, bindMemList } from './dialogs.js';
@@ -83,41 +84,76 @@ function renderManual() {
 }
 
 /* ---------- 送出 ---------- */
+let submitting = false;
 async function sendQ() {
   if (S.run) { await api('/api/stop', {}); return tick(); }
-  const q = $('#q').value.trim(); if (!q) return $('#q').focus();
-  if (!S.pref.ids.length) return toast('請至少選一個 AI');
-  if (lastPreview?.problem) { toast(lastPreview.problem.text, 4000); return openPreview(doSend); }
-  doSend();
+  return doSend();
 }
-async function doSend() {
-  if (window.Notification && Notification.permission === 'default') Notification.requestPermission();
-  if (!S.cid) { S.cid = (await api('/api/chat/new', { pid: S.pid })).id; }
-  const r = await api('/api/send', req());
-  if (r.error) { toast(r.error, 4500); if (['ack', 'nokey'].includes(r.code)) openAISettings(r.ai); return; }
-  $('#q').value = ''; S.pref.quote = null; S.pref.brief = null; S.pref.images = []; savePref(); renderExtras(); autosize(); await load();
-  $('#log').scrollTop = $('#log').scrollHeight;
+async function doSend(reviewed) {
+  if (submitting) return;
+  if (S.run) return toast('已有討論在進行中，請等它結束或按中止');
+  const request = req(), snapshot = JSON.stringify(request);
+  if (!request.q) return $('#q').focus();
+  if (!request.ids.length) return request.mode === 'relay' ? openRelay() : toast('請至少選一個 AI');
+  submitting = true;
+  try {
+    const previous = lastPreview, pv = await checkNow(!!reviewed);
+    if (!pv || S.run || snapshot !== JSON.stringify(req())) return toast('請重新核對傳送內容後再送出。');
+    if (pv.problem || needsReview(pv, previous, reviewed)) {
+      toast(pv.problem?.text || '請重新核對傳送內容後再送出。', 4000);
+      return openPreview(doSend);
+    }
+    if (window.Notification && Notification.permission === 'default') Notification.requestPermission();
+    if (!request.cid) {
+      const chat = await api('/api/chat/new', { pid: request.pid });
+      if (chat.error) return toast(chat.error);
+      if (S.run || snapshot !== JSON.stringify(req())) return toast('請重新核對傳送內容後再送出。');
+      S.cid = request.cid = chat.id;
+    }
+    const sent = JSON.stringify(request);
+    const r = await api('/api/send', request);
+    if (r.error) { toast(r.error, 4500); if (['ack', 'nokey'].includes(r.code)) openAISettings(r.ai); return; }
+    if (sent === JSON.stringify(req())) {
+      $('#q').value = ''; S.pref.quote = null; S.pref.brief = null; S.pref.images = []; savePref(); renderExtras(); autosize();
+    }
+    await load();
+    $('#log').scrollTop = $('#log').scrollHeight;
+  } finally { submitting = false; }
 }
 
 /* ---------- 對話動作 ---------- */
 const turnOf = id => S.chat && S.chat.turns.find(t => t.id === id);
 async function act(url, body) {
   const r = await api(url, { pid: S.pid, cid: S.cid, ...body });
-  if (r.code === 'confirm') {
-    if (!confirm(r.error + '\n\n確定要重新送出這些步驟嗎？')) return;
-    return act(url, { ...body, resend: true });
+  if (r.estimate && ['confirm', 'confirm_api'].includes(r.code) && body.confirmedApi === undefined) {
+    const e = r.estimate, resend = r.code === 'confirm';
+    const lines = [resend && tr(r.error), tr(`最多執行 ${e.total} 個步驟`),
+      e.summary && tr('含主持人總結'), e.manual && tr(`手動貼上 ${e.manual} 次`),
+      e.api && tr(`API ${e.api} 次，依用量計費`), tr(resend ? '確定要重新送出這些步驟嗎？' : '要繼續嗎？')];
+    if (!confirm(lines.filter(Boolean).join('\n'))) return;
+    return act(url, { ...body, resend, confirmedApi: e.api });
   }
   if (r.error) return toast(r.error, 4000);
   await tick();
 }
+$('#q').addEventListener('input', e => { delete e.target.dataset.example; });
 $('#log').onclick = async e => {
-  const d = e.target.closest('[data-mem],[data-copysum],[data-more],[data-reask],[data-copytext],[data-exp],[data-mode],[data-retry],[data-retryall],[data-resum],[data-resume],[data-setup],[data-quote],[data-verify],[data-goto],[data-analyze],[data-iact],[data-outfile],[data-cmp],[data-branch],[data-gochat],[data-fav],[data-anon],[data-seat],[data-aiset]');
+  const d = e.target.closest('[data-mem],[data-condition],[data-copysum],[data-more],[data-reask],[data-copytext],[data-exp],[data-mode],[data-roles],[data-retry],[data-retryall],[data-resum],[data-resume],[data-setup],[data-quote],[data-verify],[data-goto],[data-analyze],[data-iact],[data-outfile],[data-cmp],[data-branch],[data-gochat],[data-fav],[data-anon],[data-seat],[data-aiset]');
   if (!d) { document.body.classList.remove('side'); return; }
   const ds = d.dataset;
   d.closest('details.menu')?.removeAttribute('open');
   if (ds.seat) return toggleAI(ds.seat);
   if (ds.aiset) return openAISettings(ds.aiset);
-  if (ds.mode) { S.pref.mode = ds.mode; savePref(); renderComposer(); $('#q').value = tr(ds.ex); autosize(); return $('#q').focus(); }   // 範例問題跟著介面語言
+  if (ds.roles !== undefined) return S.pref.mode === 'relay' ? openRelay() : openTeam(suggestedRoles());
+  if (ds.mode) {
+    const q = $('#q');
+    // 只替換尚未編輯過的範例。即使使用者打出相同文字，也保留其草稿。
+    if (!q.value || q.value === q.dataset.example) {
+      q.value = tr(ds.ex); q.dataset.example = q.value;
+    }
+    S.pref.mode = ds.mode; savePref(); renderComposer(); autosize();
+    return q.focus();
+  }
   if (ds.copytext) return copy(texts[ds.copytext]);
   if (ds.exp) { toggleExpand(ds.exp); return renderChat(); }
   if (ds.setup !== undefined) return openSetup();
@@ -132,6 +168,7 @@ $('#log').onclick = async e => {
     el.closest('details')?.setAttribute('open', ''); el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el.animate([{ outline: '3px solid var(--gold)' }, { outline: '3px solid transparent' }], { duration: 1600 }); return;
   }
+  if (ds.condition) return openCondition(turnOf(ds.condition));
   if (ds.analyze) return openAnalyze(turnOf(ds.analyze));
   if (ds.fav) { const st = turnOf(ds.turn).steps.find(x => x.id === ds.fav); await toggleFavorite(ds.turn, ds.fav, !st.favorite); return tick(); }
   if (ds.anon) return openAnon(turnOf(ds.anon));
@@ -147,11 +184,15 @@ $('#log').onclick = async e => {
   if (ds.retryall) { const t = turnOf(ds.retryall); return act('/api/turn/retry', { turnId: t.id, stepIds: t.steps.filter(s => !s.superseded && !s.userSkipped && s.kind === 'answer' && ['error', 'stopped', 'skipped'].includes(s.status)).map(s => s.id) }); }
   if (ds.resum) return act('/api/turn/retry', { turnId: ds.resum, summary: true });
   if (ds.resume) return act('/api/turn/resume', { turnId: ds.resume });
-  if (ds.more) return act('/api/turn/more', { turnId: ds.more });
+  if (ds.more) {
+    const confirmedApi = Number(ds.paid);
+    if (confirmedApi && !confirm(tr(`再討論一輪含主持人總結，預計增加 ${turnOf(ds.more).ids.length + 1} 次呼叫，其中 ${confirmedApi} 次 API 依用量計費。要繼續嗎？`))) return;
+    return act('/api/turn/more', { turnId: ds.more, confirmedApi });
+  }
   const t = turnOf(ds.mem || ds.copysum || ds.reask);
   if (ds.mem) { const sum = t.steps.filter(x => x.kind === 'summary' && x.status === 'ok' && !x.superseded).pop(); return openMem(t.summary, { cid: S.cid, turnId: t.id, ai: sum ? sum.ai : t.ids[0] }); }
   if (ds.copysum) return copy(t.summary, '已複製結論');
-  if (ds.reask) { $('#q').value = t.q; autosize(); return $('#q').focus(); }
+  if (ds.reask) insertDraft(t.q);
 };
 $('#log').addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.k; if (k) rememberToggle(k, e.target.open); }, true);
 $('#copyp').onclick = () => copy($('#pp').value, '已複製提示');
@@ -162,11 +203,38 @@ $('#sendp').onclick = async () => {
   $('#paste').value = ''; tick();
 };
 
+// 會後操作只準備草稿。保留正在編輯的問題與點名，並重算接收者。
+function insertDraft(text) {
+  const q = $('#q');
+  q.value = (q.value && q.value !== q.dataset.example ? q.value + '\n\n' : '') + text;
+  q.dispatchEvent(new Event('input', { bubbles: true }));
+  autosize(); q.focus();
+}
+function openCondition(turn) {
+  const sum = turn?.steps.filter(s => !s.superseded && s.kind === 'summary' && s.status === 'ok').pop();
+  if (!sum || !turn.summary) return;
+  const modal = $('#dlgCondition'), input = $('#conditionInput');
+  input.value = '';
+  $('#conditionQuote').innerHTML = md(turn.summary.slice(0, 4000));
+  $('#conditionQuote').closest('details').open = false;
+  $('#conditionReplace').hidden = !S.pref.quote;
+  $('#conditionForm').onsubmit = e => {
+    e.preventDefault();
+    const change = input.value.trim();
+    if (!change) return input.focus();
+    const question = tr('條件改變了。') + ' ' + change + '\n' + tr('對照引用的結論，哪些建議要改？哪些仍成立？請列出下一步和待查證事項。');
+    modal.close();
+    quoteIt(turn, sum, turn.summary, question);
+  };
+  modal.showModal();
+}
+
 // 引用追問：把原文帶進輸入框上方；只有這次勾選或 @ 點名的 AI 會收到
 function quoteIt(t, s, text, q) {
   S.pref.quote = { text: String(text).slice(0, 4000), ai: s.ai, round: s.round, turnId: t.id, stepId: s.id || '' }; savePref(); renderExtras();
-  if (q) $('#q').value = q;
-  autosize(); $('#q').focus(); toast('已引用，輸入追問後送出；用 @ 點名可以只問特定 AI', 3000);
+  if (q) insertDraft(q);
+  else { refreshCheck(); $('#q').focus(); }
+  toast('引用已加入草稿，請確認傳送內容與收件人。', 3000);
 }
 // 選取回答裡的文字：浮出「引用追問」與「請 X 查證」
 document.addEventListener('mouseup', e => {

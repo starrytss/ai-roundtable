@@ -157,6 +157,20 @@
   <div class="df"><span class="grow"></span><button class="btn" data-close>取消</button><button class="btn gold" id="memSave">加入</button></div>
 </dialog>
 
+<dialog id="dlgCondition" aria-labelledby="conditionTitle">
+  <form id="conditionForm">
+    <div class="dh"><span id="conditionTitle">換個條件追問</span><button type="button" class="icon" aria-label="關閉" data-close>✕</button></div>
+    <div class="db">
+      <label for="conditionInput">哪個條件改變了？</label>
+      <textarea id="conditionInput" class="field" rows="3" maxlength="2000" placeholder="例如，場地不允許使用烤箱" required autofocus></textarea>
+      <details><summary>將引用的結論（最多 4,000 字）</summary><div id="conditionQuote" class="md" data-notr></div></details>
+      <p class="small">追問會加在草稿後方，保留原本的點名。請檢查收件人和引用，再自行送出。</p>
+      <p class="notice" id="conditionReplace" hidden>這會取代目前的引用。</p>
+    </div>
+    <div class="df"><span class="grow"></span><button type="button" class="btn" data-close>取消</button><button type="submit" class="btn gold">加入草稿</button></div>
+  </form>
+</dialog>
+
 <dialog id="dlgAnalyze">
   <div class="dh"><span>整理共識與證據</span><button class="icon" data-close>✕</button></div>
   <div class="db" id="anBody"></div>

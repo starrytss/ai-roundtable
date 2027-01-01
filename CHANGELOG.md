@@ -4,6 +4,14 @@ Every installer is attached to [GitHub Releases](https://github.com/starrytss/ai
 
 v1.0 to v1.4 were developed inside the samtss-lab repository. The full commit history moved here, but the commit IDs changed, so `BUILD.json` in those installers records the original samtss-lab commit. From v1.5.0 on, building the tagged commit with `npm run build` produces a byte-identical zip.
 
+## v1.9.0-rc.1 (unreleased)
+
+- Choose a task and inspect suggested roles before applying them. Switching tasks preserves your draft and @ mentions.
+- Review what each participant, relay stage and moderator will receive. The app checks recipients again before sending. Masking covers roles and relay instructions. Images still need manual redaction.
+- Extra rounds and retries count the moderator when applicable. Review the number of direct API calls before proceeding. These estimates do not include provider-side charges inside other tools.
+- Use Change a condition to draft a follow-up with the previous conclusion. Quotes stay out of browser preferences.
+- Copy and Markdown export include relay outputs in order. Speaker attribution is checked against valid answers. Source read records preserve URL paths and queries and do not establish that a claim is true.
+
 ## v1.8.0 (2027-01-01)
 
 Source: tag `v1.8.0`. The SHA-256 is in `SHA256SUMS.txt` on the release page.
